@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Tableau de bord — NPM Manager{% endblock %}
+
+{% block content %}
+<h1>Tableau de bord</h1>
+
+<section class="stats">
+  <div class="stat"><span class="num">{{ summary.online }}<small>/{{ summary.instances }}</small></span><span class="lab">instances en ligne</span></div>
+  <div class="stat"><span class="num">{{ summary.hosts }}</span><span class="lab">proxy hosts</span></div>
+  <div class="stat"><span class="num">{{ summary.certificates }}</span><span class="lab">certificats</span></div>
+  <div class="stat {% if summary.expiring %}warn{% endif %}"><span class="num">{{ summary.expiring|length }}</span><span class="lab">certificats à renouveler</span></div>
+</section>
+
+{% if summary.offline %}
+<section class="panel danger">
+  <h2>Instances injoignables</h2>
+  <ul class="plain">
+    {% for inst in summary.offline %}
+      <li><strong>{{ inst.name }}</strong> <span class="muted">{{ inst.base_url }}</span> — {{ inst.error }}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if summary.expiring %}
+<section class="panel warn">
+  <h2>Certificats qui expirent bientôt</h2>
+  <table>
+    <thead><tr><th>Domaine(s)</th><th>Instance</th><th>Expire dans</th></tr></thead>
+    <tbody>
+    {% for cert in summary.expiring %}
+      <tr>
+        <td>{{ cert.domains }}</td>
+        <td>{{ cert.instance }}</td>
+        <td class="{% if cert.days is not none and cert.days < 8 %}bad{% endif %}">
+          {% if cert.days is none %}inconnu{% elif cert.days < 0 %}expiré{% else %}{{ cert.days }} jour{{ 's' if cert.days > 1 }}{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+<section class="panel">
+  <h2>Instances</h2>
+  {% if not instances %}
+    <p class="muted">Aucune instance déclarée. <a href="{{ url_for('views.instances') }}">Ajoutez-en une</a> pour commencer.</p>
+  {% else %}
+  <table>
+    <thead><tr><th>Nom</th><th>URL</th><th>Version</th><th>Hosts</th><th>Certificats</th><th>Prochaine expiration</th><th>État</th></tr></thead>
+    <tbody>
+    {% for inst in instances %}
+      <tr>
+        <td><strong>{{ inst.name }}</strong></td>
+        <td class="muted mono">{{ inst.base_url }}</td>
+        <td class="mono">{{ inst.version or '—' }}</td>
+        <td>{{ inst.host_count if inst.online else '—' }}</td>
+        <td>{{ inst.cert_count if inst.online else '—' }}</td>
+        <td>
+          {% set d = inst.soonest_expiry_days %}
+          {% if d is none %}—{% elif d < 0 %}<span class="bad">expiré</span>{% else %}{{ d }} j{% endif %}
+        </td>
+        <td>
+          {% if not inst.enabled %}<span class="pill off">désactivée</span>
+          {% elif inst.online %}<span class="pill ok">en ligne</span>
+          {% else %}<span class="pill bad" title="{{ inst.error }}">hors ligne</span>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+{% endblock %}

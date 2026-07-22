@@ -1,0 +1,68 @@
+services:
+  npm-manager:
+    build: .
+    container_name: npm-manager
+
+    # Binding explicite sur la boucle locale, jamais 0.0.0.0 : l'application détient
+    # les identifiants admin de tous les reverse proxies déclarés, elle n'a rien à
+    # faire sur des interfaces non maîtrisées (macvlan, bridges Docker, VPN…).
+    #
+    # Pour l'exposer sur le LAN, créez un `docker-compose.override.yml` — Compose
+    # le charge automatiquement et les ports s'additionnent :
+    #
+    #   services:
+    #     npm-manager:
+    #       ports:
+    #         - "192.0.2.10:5002:5000"   # votre IP LAN
+    #
+    # ⚠️ N'y mettez pas l'IP d'une interface VPN : Docker refuse de démarrer un
+    # conteneur dont l'adresse de binding n'existe pas encore, et un tunnel peut
+    # monter APRÈS le démon — le conteneur reste alors éteint après un redémarrage,
+    # sans que rien ne le signale. L'accès aux instances distantes se fait de toute
+    # façon en SORTIE par le tunnel, ce qui ne nécessite aucun binding entrant.
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-5002}:5000"
+
+    environment:
+      # Secrets par FICHIER : un hash scrypt contient des « $ » que Compose
+      # interpolerait s'il passait par env_file, amputant le sel silencieusement.
+      ADMIN_PASS_HASH_FILE: /run/secrets/admin_pass_hash
+      FLASK_SECRET_KEY_FILE: /run/secrets/flask_secret_key
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      DATA_DIR: /app/data
+      SECRETS_DIR: /app/secrets
+      # true seulement derrière HTTPS : sinon le cookie de session n'est jamais
+      # émis en HTTP et la connexion boucle sans message d'erreur.
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      SESSION_HOURS: ${SESSION_HOURS:-12}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
+
+    secrets:
+      - admin_pass_hash
+      - flask_secret_key
+
+    volumes:
+      - ./data:/app/data          # base SQLite (instances + journal d'audit)
+      - ./secrets:/app/secrets    # clé de chiffrement des identifiants NPM
+
+    user: "1000:1000"
+    restart: unless-stopped
+
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+    healthcheck:
+      test: ["CMD", "python3", "-c",
+             "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:5000/healthz', timeout=5).status==200 else 1)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
+secrets:
+  admin_pass_hash:
+    file: ./secrets/admin_pass_hash
+  flask_secret_key:
+    file: ./secrets/flask_secret_key

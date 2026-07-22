@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Instances — NPM Manager{% endblock %}
+
+{% block content %}
+<h1>Instances NPM</h1>
+
+<details class="panel" {% if not instances %}open{% endif %}>
+  <summary><strong>Ajouter une instance</strong></summary>
+  <form method="post" action="{{ url_for('views.add_instance') }}" class="grid-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <label>Nom <small>libre, pour vous y retrouver</small>
+      <input type="text" name="name" placeholder="maison, vps-ovh…" required>
+    </label>
+
+    <label>URL d'administration
+      <input type="text" name="base_url" placeholder="http://192.0.2.20:81" required>
+    </label>
+
+    <label>E-mail NPM
+      <input type="email" name="identity" autocomplete="off" required>
+    </label>
+
+    <label>Mot de passe NPM
+      <input type="password" name="secret" autocomplete="new-password" required>
+    </label>
+
+    <fieldset class="checks">
+      <legend>TLS</legend>
+      <label class="inline"><input type="checkbox" name="verify_tls" checked> Vérifier le certificat
+        <small>à décocher uniquement pour un certificat auto-signé</small></label>
+    </fieldset>
+
+    <div class="actions">
+      <button type="submit" class="btn btn-primary">Tester et ajouter</button>
+      <span class="muted">La connexion est vérifiée avant l'enregistrement.</span>
+    </div>
+  </form>
+  <p class="note">
+    Le mot de passe est <strong>chiffré</strong> avant d'être stocké. Il reste néanmoins
+    déchiffrable par l'application : créez de préférence dans NPM un utilisateur dédié.
+  </p>
+</details>
+
+{% if instances %}
+<table class="panel">
+  <thead><tr><th>Nom</th><th>URL</th><th>Compte</th><th>TLS</th><th>État</th><th></th></tr></thead>
+  <tbody>
+  {% for inst in instances %}
+    <tr class="{% if not inst.enabled %}dimmed{% endif %}">
+      <td><strong>{{ inst.name }}</strong></td>
+      <td class="mono muted">{{ inst.base_url }}</td>
+      <td class="muted">{{ inst.identity }}</td>
+      <td>{% if inst.verify_tls %}<span class="pill ok">vérifié</span>{% else %}<span class="pill warn">ignoré</span>{% endif %}</td>
+      <td>{% if inst.enabled %}<span class="pill ok">active</span>{% else %}<span class="pill off">désactivée</span>{% endif %}</td>
+      <td class="row-actions">
+        <form method="post" action="{{ url_for('views.toggle_instance', instance_id=inst.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-ghost">{{ 'Désactiver' if inst.enabled else 'Activer' }}</button>
+        </form>
+        <form method="post" action="{{ url_for('views.delete_instance', instance_id=inst.id) }}" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="text" name="confirm" placeholder="tapez « {{ inst.name }} »" class="confirm-input" required>
+          <button type="submit" class="btn btn-danger">Supprimer</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

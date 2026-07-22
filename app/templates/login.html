@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Connexion — NPM Manager{% endblock %}
+
+{% block content %}
+<div class="login-box">
+  <h1>NPM Manager</h1>
+  <p class="muted">Gestion centralisée des instances Nginx Proxy Manager.</p>
+  <form method="post" action="{{ url_for('views.login') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Utilisateur
+      <input type="text" name="username" autocomplete="username" autofocus required>
+    </label>
+    <label>Mot de passe
+      <input type="password" name="password" autocomplete="current-password" required>
+    </label>
+    <button type="submit" class="btn btn-primary full">Se connecter</button>
+  </form>
+</div>
+{% endblock %}

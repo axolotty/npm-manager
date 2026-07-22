@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}NPM Manager{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='14' font-size='14'>&#127760;</text></svg>">
+</head>
+<body>
+{% if current_user %}
+<header class="topbar">
+  <a class="brand" href="{{ url_for('views.dashboard') }}">NPM&nbsp;Manager</a>
+  <nav>
+    <a href="{{ url_for('views.dashboard') }}" {% if request.endpoint == 'views.dashboard' %}class="active"{% endif %}>Tableau de bord</a>
+    <a href="{{ url_for('views.hosts') }}" {% if request.endpoint == 'views.hosts' %}class="active"{% endif %}>Hosts</a>
+    <a href="{{ url_for('views.instances') }}" {% if request.endpoint == 'views.instances' %}class="active"{% endif %}>Instances</a>
+    <a href="{{ url_for('views.audit') }}" {% if request.endpoint == 'views.audit' %}class="active"{% endif %}>Journal</a>
+  </nav>
+  <form method="post" action="{{ url_for('views.logout') }}" class="logout">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <span class="who">{{ current_user }}</span>
+    <button type="submit" class="btn btn-ghost">Déconnexion</button>
+  </form>
+</header>
+{% endif %}
+
+<main class="wrap">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      <div class="flashes">
+      {% for category, message in messages %}
+        <div class="flash flash-{{ category }}">{{ message }}</div>
+      {% endfor %}
+      </div>
+    {% endif %}
+  {% endwith %}
+
+  {% block content %}{% endblock %}
+</main>
+
+<footer class="foot">NPM Manager v{{ version }}</footer>
+</body>
+</html>

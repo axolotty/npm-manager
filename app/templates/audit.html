@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Journal — NPM Manager{% endblock %}
+
+{% block content %}
+<h1>Journal d'audit</h1>
+<p class="muted">Les 200 dernières actions. Toute modification et toute tentative de connexion y figurent.</p>
+
+{% if not entries %}
+  <p class="muted">Aucune entrée.</p>
+{% else %}
+<table class="panel">
+  <thead><tr><th>Horodatage (UTC)</th><th>Acteur</th><th>Action</th><th>Instance</th><th>Cible</th><th>Détail</th></tr></thead>
+  <tbody>
+  {% for e in entries %}
+    <tr class="{% if not e.ok %}row-bad{% endif %}">
+      <td class="mono muted">{{ e.ts }}</td>
+      <td>{{ e.actor }}</td>
+      <td><span class="mono">{{ e.action }}</span></td>
+      <td>{{ e.instance or '—' }}</td>
+      <td class="mono">{{ e.target or '—' }}</td>
+      <td class="muted">{{ e.detail or '' }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

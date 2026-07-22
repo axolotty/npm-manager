@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Hosts — NPM Manager{% endblock %}
+
+{% block content %}
+<h1>Proxy hosts <span class="muted">({{ hosts|length }})</span></h1>
+
+{% if instances %}
+<details class="panel">
+  <summary><strong>Ajouter un proxy host</strong></summary>
+  <form method="post" action="{{ url_for('views.create_host') }}" class="grid-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <label>Instance
+      <select name="instance_id" required>
+        {% for inst in instances %}<option value="{{ inst.id }}">{{ inst.name }}</option>{% endfor %}
+      </select>
+    </label>
+
+    <label>Domaine(s) <small>séparés par des virgules</small>
+      <input type="text" name="domains" placeholder="site.exemple.fr, www.exemple.fr" required>
+    </label>
+
+    <label>Schéma
+      <select name="forward_scheme"><option value="http">http</option><option value="https">https</option></select>
+    </label>
+
+    <label>Hôte de destination
+      <input type="text" name="forward_host" placeholder="192.0.2.10" required>
+    </label>
+
+    <label>Port
+      <input type="number" name="forward_port" value="80" min="1" max="65535" required>
+    </label>
+
+    <fieldset class="checks">
+      <legend>Options</legend>
+      <label class="inline"><input type="checkbox" name="block_exploits" checked> Bloquer les exploits courants</label>
+      <label class="inline"><input type="checkbox" name="websockets" checked> Support WebSocket</label>
+      <label class="inline"><input type="checkbox" name="caching_enabled"> Cache des ressources statiques</label>
+    </fieldset>
+
+    <div class="actions">
+      <button type="submit" class="btn btn-primary">Créer</button>
+      <span class="muted">Le certificat SSL se configure ensuite dans NPM.</span>
+    </div>
+  </form>
+</details>
+{% endif %}
+
+{% if not hosts %}
+  <p class="muted">Aucun host — soit aucune instance n'est joignable, soit elles sont vides.</p>
+{% else %}
+<table class="panel">
+  <thead><tr><th>Domaine(s)</th><th>Instance</th><th>Destination</th><th>SSL</th><th>État</th><th></th></tr></thead>
+  <tbody>
+  {% for h in hosts %}
+    <tr class="{% if not h.enabled %}dimmed{% endif %}">
+      <td>{% for d in h.domains %}<div class="mono">{{ d }}</div>{% endfor %}</td>
+      <td>{{ h.instance }}</td>
+      <td class="mono muted">{{ h.forward }}</td>
+      <td>{% if h.ssl %}<span class="pill ok">SSL{% if h.ssl_forced %} forcé{% endif %}</span>{% else %}<span class="pill off">non</span>{% endif %}</td>
+      <td>{% if h.enabled %}<span class="pill ok">actif</span>{% else %}<span class="pill off">inactif</span>{% endif %}</td>
+      <td class="row-actions">
+        <form method="post" action="{{ url_for('views.toggle_host', instance_id=h.instance_id, host_id=h.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="enable" value="{{ '0' if h.enabled else '1' }}">
+          <button type="submit" class="btn btn-ghost">{{ 'Désactiver' if h.enabled else 'Activer' }}</button>
+        </form>
+        <form method="post" action="{{ url_for('views.delete_host', instance_id=h.instance_id, host_id=h.id) }}"
+              data-confirm="Supprimer définitivement {{ h.domains|join(', ') }} sur {{ h.instance }} ?">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-danger">Supprimer</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<script src="{{ url_for('static', filename='confirm.js') }}"></script>
+{% endblock %}

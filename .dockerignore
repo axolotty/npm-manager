@@ -1,0 +1,12 @@
+.git
+.gitignore
+secrets/
+data/
+tests/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+README.md
+docker-compose.yml

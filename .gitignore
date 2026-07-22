@@ -1,0 +1,21 @@
+# Secrets — ne JAMAIS versionner
+secrets/
+*.key
+.env
+
+# Données
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+
+# Spécificités locales de l'hôte (bindings LAN, etc.)
+docker-compose.override.yml
