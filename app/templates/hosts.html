@@ -48,35 +48,75 @@
 {% endif %}
 
 {% if not hosts %}
-  <p class="muted">Aucun host — soit aucune instance n'est joignable, soit elles sont vides.</p>
+  <div class="panel empty">
+    {% if not instances %}
+      <div class="big">Aucune instance joignable</div>
+      <p>Déclarez-en une dans <a href="{{ url_for('views.instances') }}">Instances</a>,
+         ou vérifiez que celles existantes répondent.</p>
+    {% else %}
+      <div class="big">Aucun proxy host</div>
+      <p>Vos instances répondent mais ne contiennent aucun host.
+         Utilisez le formulaire ci-dessus pour en créer un.</p>
+    {% endif %}
+  </div>
 {% else %}
-<table class="panel">
+
+<div class="toolbar">
+  <input type="search" id="host-filter" class="search" placeholder="Filtrer par domaine ou destination…"
+         autocomplete="off" aria-label="Filtrer les hosts">
+  {% if instances|length > 1 %}
+  <select id="instance-filter" aria-label="Filtrer par instance">
+    <option value="">Toutes les instances</option>
+    {% for inst in instances %}<option value="{{ inst.name }}">{{ inst.name }}</option>{% endfor %}
+  </select>
+  {% endif %}
+  <span class="count-hint" id="host-count"></span>
+</div>
+
+<table class="panel" id="hosts-table">
   <thead><tr><th>Domaine(s)</th><th>Instance</th><th>Destination</th><th>SSL</th><th>État</th><th></th></tr></thead>
   <tbody>
   {% for h in hosts %}
-    <tr class="{% if not h.enabled %}dimmed{% endif %}">
-      <td>{% for d in h.domains %}<div class="mono">{{ d }}</div>{% endfor %}</td>
+    <tr class="{% if not h.enabled %}dimmed{% endif %}"
+        data-search="{{ (h.domains | join(' ') ~ ' ' ~ h.forward ~ ' ' ~ h.instance) | lower }}"
+        data-instance="{{ h.instance }}">
+      <td>
+        {% for d in h.domains %}
+          {# Lien vers le site réel : rel=noopener sinon la page ouverte garde une
+             référence vers celle-ci via window.opener. #}
+          <div><a class="domain mono" href="http{{ 's' if h.ssl }}://{{ d }}"
+                  target="_blank" rel="noopener noreferrer">{{ d }}</a></div>
+        {% endfor %}
+      </td>
       <td>{{ h.instance }}</td>
       <td class="mono muted">{{ h.forward }}</td>
       <td>{% if h.ssl %}<span class="pill ok">SSL{% if h.ssl_forced %} forcé{% endif %}</span>{% else %}<span class="pill off">non</span>{% endif %}</td>
       <td>{% if h.enabled %}<span class="pill ok">actif</span>{% else %}<span class="pill off">inactif</span>{% endif %}</td>
-      <td class="row-actions">
-        <form method="post" action="{{ url_for('views.toggle_host', instance_id=h.instance_id, host_id=h.id) }}">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <input type="hidden" name="enable" value="{{ '0' if h.enabled else '1' }}">
-          <button type="submit" class="btn btn-ghost">{{ 'Désactiver' if h.enabled else 'Activer' }}</button>
-        </form>
-        <form method="post" action="{{ url_for('views.delete_host', instance_id=h.instance_id, host_id=h.id) }}"
-              data-confirm="Supprimer définitivement {{ h.domains|join(', ') }} sur {{ h.instance }} ?">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit" class="btn btn-danger">Supprimer</button>
-        </form>
+      <td class="actions-cell">
+        <div class="row-actions">
+          <form method="post" action="{{ url_for('views.toggle_host', instance_id=h.instance_id, host_id=h.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="enable" value="{{ '0' if h.enabled else '1' }}">
+            <button type="submit" class="btn btn-ghost">{{ 'Désactiver' if h.enabled else 'Activer' }}</button>
+          </form>
+          <form method="post" action="{{ url_for('views.delete_host', instance_id=h.instance_id, host_id=h.id) }}"
+                data-confirm="Supprimer définitivement {{ h.domains|join(', ') }} sur {{ h.instance }} ?">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-danger">Supprimer</button>
+          </form>
+        </div>
       </td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
+
+<div class="empty" id="no-match" hidden>
+  <div class="big">Aucun host ne correspond</div>
+  <p>Essayez un autre terme, ou réinitialisez les filtres.</p>
+</div>
 {% endif %}
 
 <script src="{{ url_for('static', filename='confirm.js') }}"></script>
+<script src="{{ url_for('static', filename='filter.js') }}"></script>
 {% endblock %}

@@ -53,16 +53,24 @@
       <td class="muted">{{ inst.identity }}</td>
       <td>{% if inst.verify_tls %}<span class="pill ok">vérifié</span>{% else %}<span class="pill warn">ignoré</span>{% endif %}</td>
       <td>{% if inst.enabled %}<span class="pill ok">active</span>{% else %}<span class="pill off">désactivée</span>{% endif %}</td>
-      <td class="row-actions">
-        <form method="post" action="{{ url_for('views.toggle_instance', instance_id=inst.id) }}">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit" class="btn btn-ghost">{{ 'Désactiver' if inst.enabled else 'Activer' }}</button>
-        </form>
-        <form method="post" action="{{ url_for('views.delete_instance', instance_id=inst.id) }}" class="inline-form">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <input type="text" name="confirm" placeholder="tapez « {{ inst.name }} »" class="confirm-input" required>
-          <button type="submit" class="btn btn-danger">Supprimer</button>
-        </form>
+      <td class="actions-cell">
+        <div class="row-actions">
+          <form method="post" action="{{ url_for('views.toggle_instance', instance_id=inst.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-ghost">{{ 'Désactiver' if inst.enabled else 'Activer' }}</button>
+          </form>
+          {# Champ de confirmation replié : toujours visible, il encombrait chaque
+             ligne d'une liste qu'on parcourt surtout pour lire. #}
+          <details class="danger-zone">
+            <summary class="btn btn-danger">Supprimer</summary>
+            <form method="post" action="{{ url_for('views.delete_instance', instance_id=inst.id) }}" class="inline-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="text" name="confirm" placeholder="tapez « {{ inst.name }} »"
+                     class="confirm-input" autocomplete="off" required>
+              <button type="submit" class="btn btn-danger">Confirmer</button>
+            </form>
+          </details>
+        </div>
       </td>
     </tr>
   {% endfor %}

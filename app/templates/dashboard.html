@@ -2,7 +2,12 @@
 {% block title %}Tableau de bord — NPM Manager{% endblock %}
 
 {% block content %}
-<h1>Tableau de bord</h1>
+<div class="page-head">
+  <h1>Tableau de bord</h1>
+  {# Les instances sont interrogées à CHAQUE rendu : l'horodatage dit donc bien
+     l'âge réel des chiffres affichés, pas celui d'un cache. #}
+  <span class="muted">Relevé à {{ generated_at }} · <a href="{{ url_for('views.dashboard') }}">actualiser</a></span>
+</div>
 
 <section class="stats">
   <div class="stat"><span class="num">{{ summary.online }}<small>/{{ summary.instances }}</small></span><span class="lab">instances en ligne</span></div>
@@ -45,7 +50,12 @@
 <section class="panel">
   <h2>Instances</h2>
   {% if not instances %}
-    <p class="muted">Aucune instance déclarée. <a href="{{ url_for('views.instances') }}">Ajoutez-en une</a> pour commencer.</p>
+    <div class="empty">
+      <div class="big">Aucune instance déclarée</div>
+      <p>Ajoutez votre premier Nginx Proxy Manager pour voir ses hosts et ses
+         certificats ici.</p>
+      <p><a href="{{ url_for('views.instances') }}">Ajouter une instance →</a></p>
+    </div>
   {% else %}
   <table>
     <thead><tr><th>Nom</th><th>URL</th><th>Version</th><th>Hosts</th><th>Certificats</th><th>Prochaine expiration</th><th>État</th></tr></thead>

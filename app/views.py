@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from urllib.parse import urlparse
 
 from flask import (
@@ -108,6 +109,7 @@ def dashboard():
         "dashboard.html",
         instances=views,
         summary=_service().summarise(views),
+        generated_at=datetime.now().strftime("%H:%M:%S"),
     )
 
 
