@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import functools
 import hmac
+import os
 import secrets
 import threading
 import time
@@ -21,13 +22,14 @@ from pathlib import Path
 from typing import Callable
 
 from flask import Response, current_app, redirect, request, session, url_for
-from werkzeug.security import check_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 
 SESSION_USER = "user"
 SESSION_CSRF = "csrf_token"
 
 MAX_ATTEMPTS = 5
 LOCKOUT_SECONDS = 300
+MIN_PASSWORD_LENGTH = 12
 
 
 class _RateLimiter:
@@ -93,6 +95,70 @@ def load_password_hash(hash_value: str | None, hash_file: str | None) -> str:
     )
 
 
+def current_password_hash() -> str:
+    """Hash courant du mot de passe admin, relu depuis le fichier à chaque appel.
+
+    Ne PAS figer la valeur du démarrage : c'est cette relecture qui fait qu'un
+    changement de mot de passe prend effet tout de suite sur TOUS les workers
+    gunicorn (chacun a sa propre mémoire). Repli sur la valeur chargée au démarrage
+    si aucun fichier n'est configuré (mot de passe fourni par variable
+    d'environnement, alors non modifiable depuis l'interface).
+    """
+    path = current_app.config.get("ADMIN_PASS_HASH_FILE")
+    if path:
+        try:
+            value = Path(path).read_text(encoding="utf-8").strip()
+            if value:
+                return value
+        except OSError:
+            pass
+    return current_app.config["ADMIN_PASS_HASH"]
+
+
+def _write_hash_atomically(path: Path, value: str) -> None:
+    """Écrit le hash en 0600 puis renomme atomiquement : un autre worker qui relit
+    le fichier au même instant ne voit jamais un contenu tronqué, seulement l'ancien
+    ou le nouveau."""
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(value + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def change_password(current_password: str, new_password: str) -> None:
+    """Vérifie l'ancien mot de passe et persiste le nouveau. Lève `ValueError` si refus.
+
+    Le hash est réécrit dans `ADMIN_PASS_HASH_FILE`, qui doit donc être inscriptible
+    (un fichier de `SECRETS_DIR`, pas un secret Docker monté en lecture seule).
+    """
+    path = current_app.config.get("ADMIN_PASS_HASH_FILE")
+    if not path:
+        raise ValueError(
+            "Changement impossible : le mot de passe provient d'une variable "
+            "d'environnement (ADMIN_PASS_HASH), pas d'un fichier inscriptible."
+        )
+    if not check_password_hash(current_password_hash(), current_password):
+        raise ValueError("Mot de passe actuel incorrect.")
+    if len(new_password) < MIN_PASSWORD_LENGTH:
+        raise ValueError(
+            f"Le nouveau mot de passe doit faire au moins {MIN_PASSWORD_LENGTH} caractères."
+        )
+    if check_password_hash(current_password_hash(), new_password):
+        raise ValueError("Le nouveau mot de passe doit différer de l'actuel.")
+
+    new_hash = generate_password_hash(new_password, method="scrypt")
+    _write_hash_atomically(Path(path), new_hash)
+    # Tenu à jour aussi en mémoire, au cas où le fichier deviendrait illisible.
+    current_app.config["ADMIN_PASS_HASH"] = new_hash
+
+
 def client_ip() -> str:
     """IP réelle du client, en ne faisant confiance qu'aux proxies déclarés."""
     trusted = current_app.config.get("TRUSTED_PROXY_IPS", set())
@@ -105,7 +171,7 @@ def client_ip() -> str:
 
 def verify_login(username: str, password: str) -> bool:
     expected_user = current_app.config["ADMIN_USER"]
-    expected_hash = current_app.config["ADMIN_PASS_HASH"]
+    expected_hash = current_password_hash()
     # compare_digest sur le nom : évite de distinguer « mauvais user » de
     # « mauvais mot de passe » par le temps de réponse.
     user_ok = hmac.compare_digest(username, expected_user)

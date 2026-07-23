@@ -16,6 +16,7 @@
     <a href="{{ url_for('views.hosts') }}" {% if request.endpoint == 'views.hosts' %}class="active"{% endif %}>Hosts</a>
     <a href="{{ url_for('views.instances') }}" {% if request.endpoint == 'views.instances' %}class="active"{% endif %}>Instances</a>
     <a href="{{ url_for('views.audit') }}" {% if request.endpoint == 'views.audit' %}class="active"{% endif %}>Journal</a>
+    <a href="{{ url_for('views.account') }}" {% if request.endpoint == 'views.account' %}class="active"{% endif %}>Compte</a>
   </nav>
   <form method="post" action="{{ url_for('views.logout') }}" class="logout">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

@@ -54,6 +54,10 @@ def create_app() -> Flask:
         ADMIN_PASS_HASH=load_password_hash(
             os.environ.get("ADMIN_PASS_HASH"), os.environ.get("ADMIN_PASS_HASH_FILE")
         ),
+        # Chemin du hash pour la relecture à chaud et le changement de mot de passe
+        # depuis l'interface. Doit être inscriptible (SECRETS_DIR), pas un secret
+        # Docker en lecture seule — voir docker-compose.yml.
+        ADMIN_PASS_HASH_FILE=os.environ.get("ADMIN_PASS_HASH_FILE"),
         TRUSTED_PROXY_IPS={
             ip.strip()
             for ip in os.environ.get("TRUSTED_PROXY_IPS", "").split(",")

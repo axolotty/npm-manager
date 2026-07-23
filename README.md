@@ -3,7 +3,7 @@
 Application web de gestion centralisée de plusieurs instances **Nginx Proxy Manager**.
 
 Un seul écran pour voir tous les proxy hosts, tous les certificats et leurs
-expirations, sur toutes les instances — et les modifier sans se connecter à
+expirations, sur toutes les instances, et les modifier sans se connecter à
 chacune.
 
 ## Sommaire
@@ -15,7 +15,7 @@ chacune.
 - [Première connexion](#première-connexion)
 - [Exposer sur le réseau local](#exposer-sur-le-réseau-local)
 - [Via un VPN (WireGuard)](#via-un-vpn-wireguard)
-- [Réinitialiser le mot de passe administrateur](#réinitialiser-le-mot-de-passe-administrateur)
+- [Changer ou réinitialiser le mot de passe](#changer-ou-réinitialiser-le-mot-de-passe)
 - [Configuration](#configuration)
 - [Ajouter une instance](#ajouter-une-instance)
 - [Sauvegarde et restauration](#sauvegarde-et-restauration)
@@ -48,14 +48,14 @@ Ce qui est en place :
 
 | Défense | Détail |
 |---|---|
-| Mot de passe | Hash **scrypt**, jamais stocké en clair, lu depuis un fichier secret |
+| Mot de passe | Hash **scrypt**, jamais en clair ; relu à chaque connexion, modifiable depuis l'interface |
 | Identifiants NPM | Chiffrés au repos (**Fernet**), clé stockée **hors de la base** |
 | Anti-bruteforce | 5 tentatives par IP, puis blocage 5 minutes |
 | CSRF | Jeton exigé sur toute requête modifiante |
 | Sessions | Cookie `HttpOnly`, `SameSite=Lax`, `Secure` derrière HTTPS, expiration 12 h |
 | En-têtes | CSP stricte (aucune ressource externe), `X-Frame-Options: DENY`, `nosniff` |
 | Conteneur | Non-root (uid 1000), `no-new-privileges`, `cap_drop: ALL` |
-| Exposition | Bindings sur IP explicites — **jamais `0.0.0.0`** |
+| Exposition | Bindings sur IP explicites, **jamais `0.0.0.0`** |
 | Redirection | Le paramètre `next` n'accepte que des chemins internes |
 | Audit | Toute modification et toute connexion sont journalisées |
 
@@ -124,7 +124,7 @@ départ : commencez par en [ajouter une](#ajouter-une-instance).
 ## Exposer sur le réseau local
 
 Par défaut l'application n'écoute que sur la boucle locale. Pour y accéder depuis
-un autre poste, créez un `docker-compose.override.yml` — Compose le charge
+un autre poste, créez un `docker-compose.override.yml` : Compose le charge
 automatiquement, et les ports s'additionnent :
 
 ```yaml
@@ -139,13 +139,13 @@ Ce fichier est ignoré par git : il ne contient que les spécificités de votre 
 ## Via un VPN (WireGuard)
 
 Certaines instances ne sont joignables qu'au bout d'un tunnel WireGuard ? Un
-**sidecar** dédié porte le tunnel, et npm-manager emprunte sa stack réseau — tout
+**sidecar** dédié porte le tunnel, et npm-manager emprunte sa stack réseau : tout
 vit dans Docker, **rien n'est modifié sur l'hôte** (ni `wg0`, ni route, ni
 systemd), et npm-manager **reste non-privilégié** (`cap_drop: ALL`) : seul le
 sidecar détient `NET_ADMIN`.
 
 ```
-┌─ npm-wg  (NET_ADMIN — porte le tunnel) ─┐
+┌─ npm-wg  (NET_ADMIN : porte le tunnel) ─┐
 │   wg0 ──tunnel──▶ 10.20.30.0/24            │
 └──────────────────▲───────────────────────┘
                     │ network_mode: service:npm-wg
@@ -192,7 +192,7 @@ Déclare ensuite l'instance normalement, avec son IP de tunnel :
 >
 > Compose additionne les ports : la boucle locale reste, le binding LAN s'ajoute.
 
-> **Astuce — rendre le mode VPN permanent.** Pour ne pas répéter les `-f` (et
+> **Astuce : rendre le mode VPN permanent.** Pour ne pas répéter les `-f` (et
 > éviter qu'un `docker compose up -d` nu ne fasse retomber la pile en mode
 > normal), mettez dans `.env` :
 >
@@ -206,48 +206,48 @@ Déclare ensuite l'instance normalement, avec son IP de tunnel :
 
 **Le compromis à connaître.** Toute la stack réseau de npm-manager transite par le
 sidecar. Si le **tunnel** tombe (sidecar vivant), seules les instances VPN passent
-« hors ligne », le LAN continue — dégradation propre. Mais si le **conteneur
+« hors ligne », le LAN continue, dégradation propre. Mais si le **conteneur
 sidecar** meurt, npm-manager perd tout accès réseau : `restart: unless-stopped` le
 relève, mais l'app est indisponible entre-temps. C'est le prix de l'autonomie
 vis-à-vis de l'hôte ; l'alternative (fiabiliser un `wg0` d'hôte au boot) évite ce
 couplage mais suppose d'agir côté hôte.
 
-Vérifier le tunnel : `docker exec npm-wg wg show` — un `latest handshake` récent
+Vérifier le tunnel : `docker exec npm-wg wg show` : un `latest handshake` récent
 signifie que le tunnel est établi.
 
-## Réinitialiser le mot de passe administrateur
+## Changer ou réinitialiser le mot de passe
 
-Il n'y a **pas** de changement de mot de passe dans l'interface : le mot de passe
-n'existe que sous forme de **hash**, dans le fichier secret
-`secrets/admin_pass_hash`. Le réinitialiser (mot de passe perdu) ou le changer =
-réécrire ce hash, puis redémarrer le conteneur pour qu'il le relise (le hash est
-chargé au démarrage).
+**Depuis l'interface (recommandé).** Une fois connecté, allez dans **Compte**,
+section **Changer le mot de passe** : mot de passe actuel, nouveau (12 caractères
+minimum), confirmation. Le changement est **immédiat**, sans redémarrage, et
+journalisé (jamais le mot de passe lui-même). Le hash est relu à chaque connexion,
+la bascule vaut donc aussitôt pour les deux workers gunicorn.
 
-**Conteneur déjà démarré (cas courant)** — via l'image, aucune dépendance hôte :
+**Mot de passe perdu (connexion impossible).** Réécrivez le hash en ligne de
+commande. Il est relu à la connexion suivante, aucun redémarrage n'est nécessaire.
+
+Conteneur démarré, via l'image (aucune dépendance sur l'hôte) :
 
 ```bash
 # Interactif : nouveau mot de passe demandé deux fois, jamais affiché (12 car. min).
-# Le redirect est exécuté DANS le conteneur : les invites restent à l'écran,
-# seul le hash est écrit dans le fichier secret monté (qui garde ses droits 600).
+# Le redirect s'exécute DANS le conteneur : les invites restent à l'écran, seul le
+# hash est écrit dans le fichier monté (droits 600 préservés).
 docker compose exec npm-manager sh -c 'python3 bin/genhash.py > /app/secrets/admin_pass_hash'
-
-# Prise en compte :
-docker compose restart npm-manager
 ```
 
-**Sans conteneur (ou avant le premier démarrage)** — via un venv :
+Sans conteneur (ou avant le premier démarrage), via un venv :
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -q werkzeug
 .venv/bin/python bin/genhash.py > secrets/admin_pass_hash
 chmod 600 secrets/admin_pass_hash
-docker compose up -d        # ou `restart npm-manager` si déjà lancé
+docker compose up -d
 ```
 
-> L'identifiant, lui, est `ADMIN_USER` (défaut `admin`) — inchangé par cette
-> opération. Le hash contient des `$` : ne le passez **jamais** par `env_file`,
-> uniquement par fichier (`ADMIN_PASS_HASH_FILE`), sinon le sel est amputé
-> silencieusement.
+> L'identifiant de connexion est `ADMIN_USER` (défaut `admin`), inchangé par ces
+> opérations. Le hash contient des `$` : ne le passez **jamais** par `env_file`,
+> uniquement par fichier (`ADMIN_PASS_HASH_FILE`, dans le volume inscriptible
+> `secrets/`), sinon le sel est amputé silencieusement.
 
 ## Configuration
 
@@ -264,7 +264,7 @@ docker compose up -d        # ou `restart npm-manager` si déjà lancé
 
 > Les secrets passent par des **fichiers**, jamais par `env_file` : un hash scrypt
 > contient des `$` que Docker Compose interpolerait, amputant le sel
-> silencieusement — l'authentification échouerait sans message clair.
+> silencieusement, l'authentification échouerait sans message clair.
 
 > `TRUSTED_PROXY_IPS` vide = `X-Forwarded-For` ignoré. Ne le remplissez qu'avec
 > l'IP de votre reverse proxy : sinon n'importe qui peut usurper son IP et
@@ -278,7 +278,7 @@ Onglet **Instances** → *Ajouter*. L'URL est celle de l'interface d'administrat
 La connexion est **testée avant l'enregistrement** : une instance stockée est une
 instance qui fonctionne.
 
-Pour une instance à certificat auto-signé, décochez « vérifier le certificat » —
+Pour une instance à certificat auto-signé, décochez « vérifier le certificat »,
 et uniquement dans ce cas.
 
 ## Sauvegarde et restauration
@@ -288,7 +288,7 @@ Deux répertoires contiennent tout l'état persistant :
 | Répertoire | Contenu | Criticité |
 |---|---|---|
 | `secrets/` | `encryption.key` (déchiffre les mots de passe NPM), `admin_pass_hash`, `flask_secret_key` | **vitale** |
-| `data/` | `npm-manager.db` — instances déclarées + journal d'audit | importante |
+| `data/` | `npm-manager.db` : instances déclarées + journal d'audit | importante |
 
 ⚠️ **Sans `secrets/encryption.key`, les mots de passe NPM stockés sont
 définitivement illisibles** : toutes les instances devraient être ressaisies.
@@ -304,7 +304,7 @@ docker compose up -d
 ```
 
 En mode VPN, `vpn/*.conf`, `.env` et `docker-compose.vpn.local.yml` sont aussi
-spécifiques à l'hôte — régénérables depuis votre hub et cette doc, mais à
+spécifiques à l'hôte, régénérables depuis votre hub et cette doc, mais à
 sauvegarder si vous voulez éviter de les refaire.
 
 ## Exploitation
@@ -348,9 +348,9 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest tests/ -q
 ```
 
-34 tests, centrés sur les propriétés de sécurité : chiffrement au repos,
-anti-bruteforce, CSRF, non-fuite d'identifiants dans les traces, refus des
-redirections externes, en-têtes de sécurité.
+40 tests, centrés sur les propriétés de sécurité : chiffrement au repos,
+anti-bruteforce, CSRF, changement de mot de passe, non-fuite d'identifiants dans
+les traces, refus des redirections externes, en-têtes de sécurité.
 
 ## Structure du projet
 
@@ -358,11 +358,11 @@ redirections externes, en-têtes de sécurité.
 app/            application Flask (auth, crypto, client NPM, service, vues, gabarits)
 bin/genhash.py  génération du hash de mot de passe administrateur
 wsgi.py         point d'entrée gunicorn
-data/           base SQLite (instances + audit)            — volume, non versionné
-secrets/        hash, clé de session, clé de chiffrement   — volume, non versionné
-vpn/            confs WireGuard du sidecar (mode VPN)       — *.conf non versionnés
+data/           base SQLite (instances + audit)            - volume, non versionné
+secrets/        hash, clé de session, clé de chiffrement   - volume, non versionné
+vpn/            confs WireGuard du sidecar (mode VPN)       - *.conf non versionnés
 docker-compose.yml             pile de base (boucle locale)
-docker-compose.override.yml    binding LAN (mode normal)   — non versionné
+docker-compose.override.yml    binding LAN (mode normal)   - non versionné
 docker-compose.vpn.yml         sidecar WireGuard (opt-in)
-docker-compose.vpn.local.yml   binding LAN en mode VPN      — non versionné
+docker-compose.vpn.local.yml   binding LAN en mode VPN      - non versionné
 ```

@@ -16,6 +16,7 @@ from flask import (
 )
 
 from .auth import (
+    change_password,
     client_ip,
     csrf_token,
     current_user,
@@ -335,6 +336,39 @@ def delete_host(instance_id: int, host_id: int):
     _store().log(current_user() or "?", "host.delete", row["name"], str(host_id))
     flash("Host supprimé.", "ok")
     return redirect(url_for("views.hosts"))
+
+
+# --- Compte -------------------------------------------------------------------
+
+
+@bp.route("/account")
+@login_required
+def account():
+    return render_template("account.html")
+
+
+@bp.route("/account/password", methods=["POST"])
+@login_required
+def change_password_route():
+    current_pw = request.form.get("current_password", "")
+    new_pw = request.form.get("new_password", "")
+    confirm = request.form.get("confirm_password", "")
+
+    if new_pw != confirm:
+        flash("La confirmation ne correspond pas au nouveau mot de passe.", "error")
+        return redirect(url_for("views.account"))
+
+    try:
+        change_password(current_pw, new_pw)
+    except ValueError as exc:
+        # Le motif est journalisé, jamais les mots de passe eux-mêmes.
+        _store().log(current_user() or "?", "password.change", detail=str(exc), ok=False)
+        flash(str(exc), "error")
+        return redirect(url_for("views.account"))
+
+    _store().log(current_user() or "?", "password.change")
+    flash("Mot de passe modifié.", "ok")
+    return redirect(url_for("views.account"))
 
 
 # --- Audit et santé ----------------------------------------------------------

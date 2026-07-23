@@ -113,6 +113,85 @@ def test_logout_without_csrf_token_is_rejected(client):
     assert client.get("/").status_code == 200  # toujours connecté
 
 
+# --- Changement de mot de passe ---------------------------------------------
+
+
+def _csrf(client) -> str:
+    with client.session_transaction() as sess:
+        return sess.get("csrf_token", "")
+
+
+NEW_PASSWORD = "nouveau-mot-de-passe-9876"
+
+
+def _change_password(client, current, new, confirm=None):
+    return client.post(
+        "/account/password",
+        data={
+            "csrf_token": _csrf(client),
+            "current_password": current,
+            "new_password": new,
+            "confirm_password": confirm if confirm is not None else new,
+        },
+    )
+
+
+def test_password_change_takes_effect_immediately(app):
+    client = app.test_client()
+    login(client)
+    assert _change_password(client, PASSWORD, NEW_PASSWORD).status_code == 302
+    # Sans redémarrage : l'ancien est refusé, le nouveau accepté (relecture du fichier).
+    other = app.test_client()
+    assert login(other, password=PASSWORD).status_code == 401
+    rate_limiter.reset("127.0.0.1")
+    assert login(other, password=NEW_PASSWORD).status_code == 302
+
+
+def test_password_change_rejects_wrong_current(app):
+    client = app.test_client()
+    login(client)
+    _change_password(client, "pas-le-bon-actuel", NEW_PASSWORD)
+    # Inchangé : l'ancien mot de passe fonctionne toujours.
+    assert login(app.test_client(), password=PASSWORD).status_code == 302
+
+
+def test_password_change_rejects_too_short(app):
+    client = app.test_client()
+    login(client)
+    _change_password(client, PASSWORD, "court")
+    assert login(app.test_client(), password="court").status_code == 401
+    rate_limiter.reset("127.0.0.1")
+    assert login(app.test_client(), password=PASSWORD).status_code == 302
+
+
+def test_password_change_rejects_mismatched_confirmation(app):
+    client = app.test_client()
+    login(client)
+    _change_password(client, PASSWORD, NEW_PASSWORD, confirm="autre-chose-1234")
+    assert login(app.test_client(), password=PASSWORD).status_code == 302
+
+
+def test_password_change_requires_csrf(client):
+    login(client)
+    resp = client.post(
+        "/account/password",
+        data={
+            "current_password": PASSWORD,
+            "new_password": NEW_PASSWORD,
+            "confirm_password": NEW_PASSWORD,
+        },
+    )
+    assert resp.status_code == 400
+
+
+def test_password_change_requires_login(client):
+    resp = client.post(
+        "/account/password",
+        data={"current_password": "x", "new_password": "y", "confirm_password": "y"},
+    )
+    assert resp.status_code == 302 and "/login" in resp.headers["Location"]
+
+
 # --- Redirection ouverte -----------------------------------------------------
 
 

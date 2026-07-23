@@ -26,7 +26,11 @@ services:
     environment:
       # Secrets par FICHIER : un hash scrypt contient des « $ » que Compose
       # interpolerait s'il passait par env_file, amputant le sel silencieusement.
-      ADMIN_PASS_HASH_FILE: /run/secrets/admin_pass_hash
+      #
+      # Le hash du mot de passe vit dans le VOLUME inscriptible (et non un secret
+      # Docker en lecture seule) : l'application doit pouvoir le réécrire pour le
+      # changement de mot de passe depuis l'interface. Il est relu à chaque login.
+      ADMIN_PASS_HASH_FILE: /app/secrets/admin_pass_hash
       FLASK_SECRET_KEY_FILE: /run/secrets/flask_secret_key
       ADMIN_USER: ${ADMIN_USER:-admin}
       DATA_DIR: /app/data
@@ -38,7 +42,6 @@ services:
       TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
 
     secrets:
-      - admin_pass_hash
       - flask_secret_key
 
     volumes:
@@ -62,7 +65,5 @@ services:
       start_period: 15s
 
 secrets:
-  admin_pass_hash:
-    file: ./secrets/admin_pass_hash
   flask_secret_key:
     file: ./secrets/flask_secret_key
