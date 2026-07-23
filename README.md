@@ -99,6 +99,66 @@ services:
 
 Ce fichier est ignoré par git : il ne contient que les spécificités de votre hôte.
 
+### Via un VPN (WireGuard), sans toucher au réseau de l'hôte
+
+Certaines instances ne sont joignables qu'au bout d'un tunnel WireGuard ? Un
+**sidecar** dédié porte le tunnel, et npm-manager emprunte sa stack réseau — tout
+vit dans Docker, **rien n'est modifié sur l'hôte** (ni `wg0`, ni route, ni
+systemd), et npm-manager **reste non-privilégié** (`cap_drop: ALL`) : seul le
+sidecar détient `NET_ADMIN`.
+
+```
+┌─ npm-wg  (NET_ADMIN — porte le tunnel) ─┐
+│   wg0 ──tunnel──▶ 10.10.10.0/24          │
+└──────────────────▲───────────────────────┘
+                    │ network_mode: service:npm-wg
+        npm-manager (non-privilégié, inchangé)
+```
+
+1. **Génère un pair dédié sur ton hub** (nouvelle paire de clés, IP de tunnel
+   propre). ⚠️ Ne recopie pas la clé du `wg0` de l'hôte : deux pairs avec la même
+   clé se disputent l'identité et le hub voit la connexion clignoter.
+
+2. **Crée la conf** depuis le modèle et colle-y tes valeurs :
+
+   ```bash
+   cp vpn/wg0.conf.example vpn/wg0.conf   # gitignoré (c'est un secret)
+   ```
+
+   Laisse `AllowedIPs` sur le **seul** sous-réseau des instances NPM
+   (p. ex. `10.10.10.0/24`), **jamais** `0.0.0.0/0` : split-tunnel, le LAN et l'UI
+   ne passent pas par le VPN. Plusieurs sites → ajoute `vpn/wg1.conf`, etc.
+
+3. **Démarre avec l'overlay VPN** (opt-in) :
+
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.vpn.yml up -d
+   ```
+
+Déclare ensuite l'instance normalement, avec son IP de tunnel :
+`http://10.10.10.20:81`.
+
+> **Exposition sur le LAN en mode VPN.** Les ports se publient sur `npm-wg` (un
+> conteneur en `network_mode` ne peut pas publier les siens), et passer `-f`
+> désactive le `docker-compose.override.yml` automatique. Pour le LAN, ajoute un
+> overlay ciblant **`npm-wg`** (modèle fourni) :
+>
+> ```bash
+> cp docker-compose.vpn.local.yml.example docker-compose.vpn.local.yml   # gitignoré
+> # remplace l'IP par celle de ton hôte, puis :
+> docker compose -f docker-compose.yml -f docker-compose.vpn.yml -f docker-compose.vpn.local.yml up -d
+> ```
+>
+> Compose additionne les ports : la boucle locale reste, le binding LAN s'ajoute.
+
+**Le compromis à connaître.** Toute la stack réseau de npm-manager transite par le
+sidecar. Si le **tunnel** tombe (sidecar vivant), seules les instances VPN passent
+« hors ligne », le LAN continue — dégradation propre. Mais si le **conteneur
+sidecar** meurt, npm-manager perd tout accès réseau : `restart: unless-stopped` le
+relève, mais l'app est indisponible entre-temps. C'est le prix de l'autonomie
+vis-à-vis de l'hôte ; l'alternative (fiabiliser le `wg0` de l'hôte au boot) évite
+ce couplage mais suppose d'agir côté hôte.
+
 ## Configuration
 
 | Variable | Rôle | Défaut |

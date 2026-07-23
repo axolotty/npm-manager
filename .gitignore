@@ -19,3 +19,9 @@ venv/
 
 # Spécificités locales de l'hôte (bindings LAN, etc.)
 docker-compose.override.yml
+
+# Confs WireGuard réelles du sidecar VPN — le modèle .example reste versionné
+vpn/*.conf
+
+# Binding LAN spécifique à l'hôte en mode VPN — le modèle .example reste versionné
+docker-compose.vpn.local.yml

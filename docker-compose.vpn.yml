@@ -1,0 +1,52 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Sidecar VPN (opt-in) — joindre des instances NPM accessibles UNIQUEMENT par
+# WireGuard, SANS toucher au réseau de l'hôte : le tunnel vit dans un conteneur
+# dédié, et npm-manager emprunte sa stack réseau tout en restant non-privilégié.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.vpn.yml up -d
+#
+# ⚠️ En passant -f explicitement, Compose NE charge PAS docker-compose.override.yml.
+#    En mode VPN, la publication des ports vit sur `npm-wg` (un conteneur en
+#    network_mode ne peut pas publier ses propres ports). Voir README §« Via VPN ».
+# ─────────────────────────────────────────────────────────────────────────────
+services:
+
+  # Le SEUL conteneur privilégié de la pile : il porte le(s) tunnel(s), rien d'autre.
+  npm-wg:
+    image: lscr.io/linuxserver/wireguard:latest   # pense à épingler une version
+    container_name: npm-wg
+    cap_add:
+      - NET_ADMIN                                  # créer l'interface wg + poser les routes
+    sysctls:
+      - net.ipv4.conf.all.src_valid_mark=1
+    volumes:
+      # Dépose ici wg0.conf (et wg1.conf… si plusieurs sites). Modèle :
+      # vpn/wg0.conf.example. Les .conf réels sont gitignorés (ce sont des secrets).
+      - ./vpn:/config/wg_confs:ro
+    # Les ports de npm-manager se publient ICI, puisqu'il partage cette stack.
+    # Par défaut : boucle locale seulement. Pour le LAN, voir README.
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-5002}:5000"
+    restart: unless-stopped
+    healthcheck:
+      # « Prêt » = l'interface wg0 existe. N'empêche PAS npm-manager de démarrer
+      # (depends_on: service_started plus bas) : tunnel down ⇒ instances VPN hors
+      # ligne, mais le LAN et l'UI continuent — dégradation propre, comme avant.
+      test: ["CMD", "sh", "-c", "wg show wg0 >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  npm-manager:
+    # Rejoint la stack réseau du sidecar : il voit wg0 comme si c'était le sien,
+    # tout en restant lui-même NON privilégié (cap_drop: ALL hérité du fichier base).
+    network_mode: "service:npm-wg"
+    depends_on:
+      npm-wg:
+        # service_started (et non _healthy) : si le sidecar tourne mais que le
+        # tunnel est down, npm-manager démarre quand même et sert le LAN.
+        condition: service_started
+    # Un conteneur en network_mode ne peut pas déclarer de ports : on efface ceux
+    # du fichier de base (Compose ≥ 2.24). Ils vivent désormais sur npm-wg.
+    ports: !reset []

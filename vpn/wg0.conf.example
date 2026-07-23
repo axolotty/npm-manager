@@ -1,0 +1,27 @@
+# Modèle de configuration WireGuard pour le sidecar « npm-wg ».
+#
+#   1. Copie ce fichier :  cp vpn/wg0.conf.example vpn/wg0.conf
+#   2. Remplis les 4 valeurs <…> ci-dessous.
+#   3. Plusieurs sites ?  Ajoute vpn/wg1.conf, vpn/wg2.conf… (un pair chacun).
+#
+# ⚠️ Génère une NOUVELLE paire de clés et un NOUVEAU pair sur ton hub.
+#    Ne recopie PAS la clé du wg0 de l'hôte : deux pairs avec la même clé se
+#    disputent la même identité, et le hub distant voit la connexion clignoter.
+#    (wg genkey | tee privkey | wg pubkey > pubkey  — ou l'export de ton hub.)
+
+[Interface]
+# Clé privée de CE client
+PrivateKey = <CLE_PRIVEE_DU_CLIENT>
+# IP attribuée à ce client dans le réseau du tunnel — unique, ≠ celle de l'hôte
+Address = 10.10.10.50/32
+
+[Peer]
+# Clé publique du hub / serveur WireGuard
+PublicKey = <CLE_PUBLIQUE_DU_HUB>
+# Adresse joignable du hub, vue depuis ce serveur
+Endpoint = vpn.exemple.tld:51820
+# SPLIT-TUNNEL : SEUL le sous-réseau des instances NPM passe par le tunnel.
+# Surtout PAS 0.0.0.0/0 — sinon TOUT le trafic de npm-manager (LAN + UI) y filerait.
+AllowedIPs = 10.10.10.0/24
+# Garde le tunnel ouvert derrière un NAT (le hub n'initie pas toujours)
+PersistentKeepalive = 25
