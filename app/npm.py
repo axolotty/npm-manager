@@ -68,6 +68,7 @@ class NPMClient:
         *,
         auth: bool = True,
         json_body: Any = None,
+        timeout: tuple[int, int] | None = None,
     ) -> Any:
         headers = {"Accept": "application/json"}
         if auth:
@@ -79,7 +80,7 @@ class NPMClient:
                 self._url(path),
                 headers=headers,
                 json=json_body,
-                timeout=self.timeout,
+                timeout=timeout or self.timeout,
                 verify=self.verify_tls,
             )
         except requests.exceptions.SSLError as exc:
@@ -184,8 +185,27 @@ class NPMClient:
 
     # --- Écriture -----------------------------------------------------------
 
+    def get_proxy_host(self, host_id: int) -> dict[str, Any]:
+        data = self._request("GET", f"/api/nginx/proxy-hosts/{int(host_id)}")
+        return data if isinstance(data, dict) else {}
+
     def create_proxy_host(self, payload: dict[str, Any]) -> dict[str, Any]:
         return self._request("POST", "/api/nginx/proxy-hosts", json_body=payload)
+
+    # --- Certificats --------------------------------------------------------
+
+    # L'émission Let's Encrypt (challenge HTTP + certbot) peut durer bien plus que
+    # le timeout de lecture par défaut : on lui laisse largement le temps.
+    CERT_ISSUE_TIMEOUT = (5, 120)
+
+    def create_certificate(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return self._request(
+            "POST", "/api/nginx/certificates", json_body=payload,
+            timeout=self.CERT_ISSUE_TIMEOUT,
+        )
+
+    def delete_certificate(self, cert_id: int) -> None:
+        self._request("DELETE", f"/api/nginx/certificates/{int(cert_id)}")
 
     def update_proxy_host(self, host_id: int, payload: dict[str, Any]) -> dict[str, Any]:
         return self._request(

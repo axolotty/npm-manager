@@ -338,6 +338,112 @@ def delete_host(instance_id: int, host_id: int):
     return redirect(url_for("views.hosts"))
 
 
+@bp.route("/hosts/<int:instance_id>/<int:host_id>/ssl", methods=["POST"])
+@login_required
+def set_host_ssl(instance_id: int, host_id: int):
+    row = _store().get_instance(instance_id)
+    if not row:
+        flash("Instance introuvable.", "error")
+        return redirect(url_for("views.hosts"))
+    try:
+        certificate_id = int(request.form.get("certificate_id", "0"))
+    except ValueError:
+        certificate_id = 0
+    try:
+        _service().set_host_ssl(
+            row,
+            host_id,
+            certificate_id,
+            ssl_forced=request.form.get("ssl_forced") == "on",
+            http2=request.form.get("http2") == "on",
+            hsts=request.form.get("hsts") == "on",
+            hsts_subdomains=request.form.get("hsts_subdomains") == "on",
+        )
+    except NPMError as exc:
+        _store().log(
+            current_user() or "?", "host.ssl", row["name"], str(host_id), str(exc), ok=False
+        )
+        flash(f"Modification SSL refusée : {exc}", "error")
+        return redirect(url_for("views.hosts"))
+
+    _store().log(current_user() or "?", "host.ssl", row["name"], str(host_id))
+    flash("Configuration SSL mise à jour.", "ok")
+    return redirect(url_for("views.hosts"))
+
+
+# --- Certificats --------------------------------------------------------------
+
+
+@bp.route("/certificates")
+@login_required
+def certificates():
+    views = _service().load_all()
+    return render_template(
+        "certificates.html",
+        certificates=_service().flatten_certificates(views),
+        instances=_service().instances_online(views),
+    )
+
+
+@bp.route("/certificates/request", methods=["POST"])
+@login_required
+def request_certificate():
+    try:
+        instance_id = int(request.form.get("instance_id", "0"))
+    except ValueError:
+        flash("Instance invalide.", "error")
+        return redirect(url_for("views.certificates"))
+
+    row = _store().get_instance(instance_id)
+    if not row:
+        flash("Instance introuvable.", "error")
+        return redirect(url_for("views.certificates"))
+
+    domains = [d.strip() for d in request.form.get("domains", "").split(",") if d.strip()]
+    email = request.form.get("email", "").strip()
+    if not domains or not email:
+        flash("Domaine(s) et e-mail sont obligatoires.", "error")
+        return redirect(url_for("views.certificates"))
+    if request.form.get("agree") != "on":
+        flash("Vous devez accepter les conditions d'utilisation de Let's Encrypt.", "error")
+        return redirect(url_for("views.certificates"))
+
+    label = ", ".join(domains)
+    try:
+        _service().request_letsencrypt(row, domains, email)
+    except NPMError as exc:
+        _store().log(
+            current_user() or "?", "cert.request", row["name"], label, str(exc), ok=False
+        )
+        flash(f"Émission refusée : {exc}", "error")
+        return redirect(url_for("views.certificates"))
+
+    _store().log(current_user() or "?", "cert.request", row["name"], label)
+    flash(f"Certificat demandé pour {label} sur {row['name']}.", "ok")
+    return redirect(url_for("views.certificates"))
+
+
+@bp.route("/certificates/<int:instance_id>/<int:cert_id>/delete", methods=["POST"])
+@login_required
+def delete_certificate(instance_id: int, cert_id: int):
+    row = _store().get_instance(instance_id)
+    if not row:
+        flash("Instance introuvable.", "error")
+        return redirect(url_for("views.certificates"))
+    try:
+        _service().delete_certificate(row, cert_id)
+    except NPMError as exc:
+        _store().log(
+            current_user() or "?", "cert.delete", row["name"], str(cert_id), str(exc), ok=False
+        )
+        flash(f"Suppression refusée : {exc}", "error")
+        return redirect(url_for("views.certificates"))
+
+    _store().log(current_user() or "?", "cert.delete", row["name"], str(cert_id))
+    flash("Certificat supprimé.", "ok")
+    return redirect(url_for("views.certificates"))
+
+
 # --- Compte -------------------------------------------------------------------
 
 

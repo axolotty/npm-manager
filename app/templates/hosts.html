@@ -41,7 +41,7 @@
 
     <div class="actions">
       <button type="submit" class="btn btn-primary">Créer</button>
-      <span class="muted">Le certificat SSL se configure ensuite dans NPM.</span>
+      <span class="muted">Le HTTPS s'active ensuite via le bouton « HTTPS » du host.</span>
     </div>
   </form>
 </details>
@@ -94,6 +94,23 @@
       <td>{% if h.enabled %}<span class="pill ok">actif</span>{% else %}<span class="pill off">inactif</span>{% endif %}</td>
       <td class="actions-cell">
         <div class="row-actions">
+          <details class="ssl-zone">
+            <summary class="btn btn-ghost">HTTPS</summary>
+            <form method="post" action="{{ url_for('views.set_host_ssl', instance_id=h.instance_id, host_id=h.id) }}" class="ssl-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <label>Certificat
+                <select name="certificate_id">
+                  <option value="0" {% if not h.cert_id %}selected{% endif %}>Aucun (HTTP)</option>
+                  {% for c in h.certs %}<option value="{{ c.id }}" {% if c.id == h.cert_id %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
+                </select>
+              </label>
+              <label class="inline"><input type="checkbox" name="ssl_forced" {% if h.ssl_forced %}checked{% endif %}> Forcer HTTPS</label>
+              <label class="inline"><input type="checkbox" name="http2" {% if h.http2 %}checked{% endif %}> HTTP/2</label>
+              <label class="inline"><input type="checkbox" name="hsts" {% if h.hsts %}checked{% endif %}> HSTS</label>
+              <label class="inline"><input type="checkbox" name="hsts_subdomains" {% if h.hsts_subdomains %}checked{% endif %}> HSTS sous-domaines</label>
+              <button type="submit" class="btn btn-primary full">Appliquer</button>
+            </form>
+          </details>
           <form method="post" action="{{ url_for('views.toggle_host', instance_id=h.instance_id, host_id=h.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="enable" value="{{ '0' if h.enabled else '1' }}">

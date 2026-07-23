@@ -18,6 +18,7 @@ chacune.
 - [Changer ou réinitialiser le mot de passe](#changer-ou-réinitialiser-le-mot-de-passe)
 - [Configuration](#configuration)
 - [Ajouter une instance](#ajouter-une-instance)
+- [Gérer le HTTPS et les certificats](#gérer-le-https-et-les-certificats)
 - [Sauvegarde et restauration](#sauvegarde-et-restauration)
 - [Exploitation](#exploitation)
 - [Dépannage](#dépannage)
@@ -31,6 +32,8 @@ chacune.
 - **Vue unifiée des proxy hosts**, toutes instances confondues : domaines,
   destination, état SSL, actif/inactif
 - **Création, activation/désactivation et suppression** de proxy hosts
+- **HTTPS et certificats** : demande de certificats Let's Encrypt, assignation et
+  HTTPS forcé / HTTP/2 / HSTS par host, suivi des expirations, suppression
 - **Journal d'audit** : chaque modification et chaque tentative de connexion
 - Interrogation **en parallèle** : une instance injoignable n'empêche pas les
   autres de s'afficher
@@ -281,6 +284,26 @@ instance qui fonctionne.
 Pour une instance à certificat auto-signé, décochez « vérifier le certificat »,
 et uniquement dans ce cas.
 
+## Gérer le HTTPS et les certificats
+
+L'onglet **Certificats** liste tous les certificats de toutes les instances
+(domaines, fournisseur, expiration triée du plus urgent au moins urgent) et permet
+d'en **demander un à Let's Encrypt** : choix de l'instance, domaine(s), e-mail,
+acceptation des conditions. Le(s) domaine(s) doivent déjà pointer vers l'instance
+(challenge HTTP) ; l'émission peut prendre jusqu'à une minute.
+
+Pour **activer le HTTPS sur un host**, page **Hosts**, bouton **HTTPS** de la
+ligne : on choisit le certificat à assigner (ou « Aucun » pour repasser en HTTP),
+puis on coche **Forcer HTTPS**, **HTTP/2**, **HSTS**, **HSTS sous-domaines**. Sans
+certificat assigné, ces options sont ignorées (rien à forcer). La modification est
+appliquée directement sur l'instance et journalisée.
+
+> Le host est **relu puis réécrit** : seuls ses champs SSL changent, le reste de sa
+> configuration est préservé. En cas de refus de l'instance, rien n'est modifié et
+> un message l'indique.
+
+Supprimer un certificat encore utilisé par un host retire le HTTPS de ce host.
+
 ## Sauvegarde et restauration
 
 Deux répertoires contiennent tout l'état persistant :
@@ -348,9 +371,10 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest tests/ -q
 ```
 
-40 tests, centrés sur les propriétés de sécurité : chiffrement au repos,
-anti-bruteforce, CSRF, changement de mot de passe, non-fuite d'identifiants dans
-les traces, refus des redirections externes, en-têtes de sécurité.
+47 tests, centrés sur les propriétés de sécurité et de correction : chiffrement au
+repos, anti-bruteforce, CSRF, changement de mot de passe, gestion SSL (fusion des
+champs du host, options TLS sans certificat), non-fuite d'identifiants dans les
+traces, refus des redirections externes, en-têtes de sécurité.
 
 ## Structure du projet
 

@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Certificats — NPM Manager{% endblock %}
+
+{% block content %}
+<h1>Certificats <span class="muted">({{ certificates|length }})</span></h1>
+
+{% if instances %}
+<details class="panel" {% if not certificates %}open{% endif %}>
+  <summary><strong>Demander un certificat Let's Encrypt</strong></summary>
+  <form method="post" action="{{ url_for('views.request_certificate') }}" class="grid-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <label>Instance
+      <select name="instance_id" required>
+        {% for inst in instances %}<option value="{{ inst.id }}">{{ inst.name }}</option>{% endfor %}
+      </select>
+    </label>
+
+    <label>Domaine(s) <small>séparés par des virgules</small>
+      <input type="text" name="domains" placeholder="site.exemple.fr, www.exemple.fr" required>
+    </label>
+
+    <label>E-mail <small>avis d'expiration Let's Encrypt</small>
+      <input type="email" name="email" autocomplete="off" required>
+    </label>
+
+    <fieldset class="checks">
+      <legend>Conditions</legend>
+      <label class="inline"><input type="checkbox" name="agree" required> J'accepte les
+        <a href="https://letsencrypt.org/repository/" target="_blank" rel="noopener noreferrer">conditions d'utilisation</a></label>
+    </fieldset>
+
+    <div class="actions">
+      <button type="submit" class="btn btn-primary">Demander le certificat</button>
+      <span class="muted">Les domaines doivent déjà pointer vers cette instance (challenge HTTP). L'émission peut prendre jusqu'à une minute.</span>
+    </div>
+  </form>
+</details>
+{% endif %}
+
+{% if not certificates %}
+  <div class="panel empty">
+    <div class="big">Aucun certificat</div>
+    {% if instances %}
+      <p>Demandez-en un ci-dessus, ou créez-les directement dans NPM.</p>
+    {% else %}
+      <p>Aucune instance joignable pour le moment.</p>
+    {% endif %}
+  </div>
+{% else %}
+<table class="panel">
+  <thead><tr><th>Domaine(s)</th><th>Instance</th><th>Fournisseur</th><th>Expiration</th><th></th></tr></thead>
+  <tbody>
+  {% for c in certificates %}
+    <tr>
+      <td>{% for d in c.domains %}<div class="mono">{{ d }}</div>{% endfor %}</td>
+      <td>{{ c.instance }}</td>
+      <td>{% if c.provider == 'letsencrypt' %}Let's Encrypt{% else %}{{ c.provider }}{% endif %}</td>
+      <td>
+        {% set d = c.days %}
+        {% if d is none %}<span class="muted">inconnue</span>
+        {% elif d < 0 %}<span class="pill bad">expiré</span>
+        {% elif d < 8 %}<span class="pill warn">{{ d }} jour{{ 's' if d > 1 }}</span>
+        {% else %}{{ d }} jours{% endif %}
+      </td>
+      <td class="actions-cell">
+        <div class="row-actions">
+          <details class="danger-zone">
+            <summary class="btn btn-danger">Supprimer</summary>
+            <form method="post" action="{{ url_for('views.delete_certificate', instance_id=c.instance_id, cert_id=c.id) }}" class="inline-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-danger">Confirmer</button>
+            </form>
+          </details>
+        </div>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="note">
+  Supprimer un certificat utilisé par un host y retire le HTTPS. L'assignation d'un
+  certificat à un host se fait depuis la page <a href="{{ url_for('views.hosts') }}">Hosts</a>.
+</p>
+{% endif %}
+{% endblock %}
