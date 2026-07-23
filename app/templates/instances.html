@@ -9,8 +9,9 @@
   <form method="post" action="{{ url_for('views.add_instance') }}" class="grid-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-    <label>Nom <small>libre, pour vous y retrouver</small>
+    <label>Nom
       <input type="text" name="name" placeholder="maison, vps-ovh…" required>
+      <small>libre, pour vous y retrouver</small>
     </label>
 
     <label>URL d'administration

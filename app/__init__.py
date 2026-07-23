@@ -103,6 +103,10 @@ def create_app() -> Flask:
         response.headers.setdefault(
             "Permissions-Policy", "geolocation=(), microphone=(), camera=()"
         )
+        # Le HTML n'est jamais mis en cache : le navigateur récupère toujours la
+        # page à jour, donc la dernière version du CSS (via son paramètre ?v=).
+        if response.mimetype == "text/html":
+            response.headers["Cache-Control"] = "no-store"
         return response
 
     return app
