@@ -236,10 +236,11 @@ td.actions-cell { text-align: right; white-space: nowrap; }
 .count-hint { color: var(--muted); font-size: 0.85rem; margin-left: auto; }
 tr.filtered-out { display: none; }
 
-/* Dans la liste des hosts, le domaine et la destination (mono) reprennent le
-   corps de la ligne : sinon, plus petits que l'instance (police normale), leurs
-   lignes de base ne coïncident pas et les colonnes paraissent « en escalier ». */
-#hosts-table .mono { font-size: inherit; }
+/* Dans TOUS les tableaux, le texte en police mono (domaines, destinations, URL)
+   reprend le corps de la ligne : sinon, plus petit que le texte normal des
+   cellules voisines, sa ligne de base ne coïncide pas et les colonnes paraissent
+   « en escalier ». Vaut pour Hosts, Certificats, Instances et le tableau de bord. */
+table .mono { font-size: inherit; }
 
 /* --- Domaine cliquable --- */
 a.domain {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from datetime import datetime
 from urllib.parse import urlparse
 
@@ -43,12 +44,23 @@ def _box():
     return current_app.extensions["box"]
 
 
+def _asset_version() -> str:
+    """Empreinte de cache du CSS : sa date de modification. Ajoutée à l'URL, elle
+    force le navigateur à recharger la feuille de style après chaque mise à jour."""
+    try:
+        path = os.path.join(current_app.static_folder, "style.css")
+        return str(int(os.path.getmtime(path)))
+    except OSError:
+        return current_app.config["VERSION"]
+
+
 @bp.app_context_processor
 def inject_globals() -> dict:
     return {
         "csrf_token": csrf_token,
         "current_user": current_user(),
         "version": current_app.config["VERSION"],
+        "asset_version": _asset_version(),
     }
 
 
