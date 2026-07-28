@@ -63,6 +63,11 @@ def create_app() -> Flask:
             for ip in os.environ.get("TRUSTED_PROXY_IPS", "").split(",")
             if ip.strip()
         },
+        # Nombre de reverse proxies traversés avant d'arriver ici. Sert à savoir
+        # quelle position de X-Forwarded-For est écrite par NOS proxies plutôt
+        # que par le client — voir auth.client_ip. Un de trop, et le client
+        # choisit l'adresse sous laquelle ses tentatives sont comptées.
+        TRUSTED_PROXY_HOPS=max(1, int(os.environ.get("TRUSTED_PROXY_HOPS", "1"))),
         # --- Cookies de session ---
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",

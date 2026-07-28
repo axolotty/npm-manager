@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import stat
+import time
 from pathlib import Path
 
 import pytest
@@ -139,3 +140,41 @@ def test_audit_limit_is_capped(tmp_path: Path):
     for i in range(5):
         store.log("v", f"action{i}")
     assert len(store.recent_audit(10_000_000)) == 5
+
+
+# --- Durée de vie du jeton NPM ------------------------------------------------
+#
+# La date d'expiration renvoyée par NPM n'était pas lue : le TTL restait figé à
+# une heure. Sur une instance qui délivre des jetons plus courts, le nôtre
+# mourait avant d'être renouvelé et l'API répondait 401 — affiché à l'utilisateur
+# comme « Identifiants refusés », alors que ses identifiants étaient bons.
+
+
+def test_lexpiration_annoncee_par_npm_est_respectee():
+    from datetime import datetime, timedelta, timezone
+
+    from app.npm import TOKEN_MARGIN, _expiry
+
+    dans_dix_minutes = datetime.now(timezone.utc) + timedelta(minutes=10)
+    echeance = _expiry(dans_dix_minutes.isoformat())
+    # 600 s annoncées, moins la marge de renouvellement.
+    attendu = time.time() + 600 - TOKEN_MARGIN
+    assert abs(echeance - attendu) < 5, "la date de NPM n'est pas suivie"
+
+
+def test_une_expiration_illisible_retombe_sur_une_heure():
+    from app.npm import DEFAULT_TOKEN_TTL, TOKEN_MARGIN, _expiry
+
+    attendu = time.time() + DEFAULT_TOKEN_TTL - TOKEN_MARGIN
+    for illisible in (None, "", "   ", "pas une date", 12345):
+        assert abs(_expiry(illisible) - attendu) < 5, f"repli manqué pour {illisible!r}"
+
+
+def test_une_expiration_deja_passee_ne_donne_pas_un_jeton_mort_ne():
+    """Sans plancher, une date passée ferait boucler la réauthentification."""
+    from datetime import datetime, timedelta, timezone
+
+    from app.npm import _expiry
+
+    hier = datetime.now(timezone.utc) - timedelta(days=1)
+    assert _expiry(hier.isoformat()) > time.time(), "jeton expiré dès sa création"

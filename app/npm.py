@@ -16,12 +16,40 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any
 
 import requests
 
 DEFAULT_TIMEOUT = (5, 15)  # (connexion, lecture) en secondes
 TOKEN_MARGIN = 300  # renouvelle 5 min avant l'expiration annoncée
+
+
+DEFAULT_TOKEN_TTL = 3600.0  # repli quand l'instance ne dit rien d'exploitable
+
+
+def _expiry(raw: Any) -> float:
+    """Date d'expiration d'un jeton NPM, en secondes epoch, marge déduite.
+
+    `raw` est la date ISO renvoyée par NPM (`expires`). Tout ce qui n'est pas
+    lisible retombe sur une heure : mieux vaut renouveler trop tôt que servir un
+    jeton mort. La marge protège du cas limite où le jeton expire pendant l'appel
+    qu'on est en train de préparer.
+    """
+    ttl = DEFAULT_TOKEN_TTL
+    if isinstance(raw, str) and raw.strip():
+        try:
+            expiry = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+            if expiry.tzinfo is None:
+                expiry = expiry.replace(tzinfo=timezone.utc)
+            ttl = (expiry - datetime.now(timezone.utc)).total_seconds()
+        except (ValueError, TypeError):
+            ttl = DEFAULT_TOKEN_TTL
+
+    # Une date déjà passée, ou si proche que la marge la rendrait négative,
+    # donnerait un jeton considéré comme expiré à l'instant même : on garde un
+    # plancher pour ne pas boucler sur la réauthentification.
+    return time.time() + max(ttl - TOKEN_MARGIN, 30.0)
 
 
 class NPMError(RuntimeError):
@@ -148,9 +176,13 @@ class NPMClient:
         )
         if not isinstance(payload, dict) or not payload.get("token"):
             raise NPMAuthError("Authentification refusée par l'instance.")
-        # NPM renvoie une date ISO ; on retombe sur une heure si elle est illisible.
-        ttl = 3600.0
-        return _CachedToken(payload["token"], time.time() + ttl - TOKEN_MARGIN)
+        # NPM renvoie une date ISO dans `expires` ; on retombe sur une heure si
+        # elle est absente ou illisible. Le commentaire l'annonçait déjà, mais la
+        # date n'était en fait jamais lue : sur une instance qui délivre des
+        # jetons plus courts, le nôtre expirait avant qu'on songe à le renouveler,
+        # et l'API répondait 401. L'utilisateur lisait alors « Identifiants
+        # refusés » alors que ses identifiants étaient bons.
+        return _CachedToken(payload["token"], _expiry(payload.get("expires")))
 
     def check(self) -> dict[str, Any]:
         """Ping non authentifié : confirme que c'est un NPM et donne sa version."""

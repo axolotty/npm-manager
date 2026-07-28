@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
 from werkzeug.security import generate_password_hash
 
 from app import create_app
-from app.auth import rate_limiter
+from app.auth import MAX_ATTEMPTS, client_ip, rate_limiter
 
 PASSWORD = "mot-de-passe-de-test-1234"
 
@@ -240,3 +241,156 @@ def test_missing_password_hash_is_fatal(tmp_path, monkeypatch):
     monkeypatch.setenv("SECRETS_DIR", str(tmp_path / "secrets"))
     with pytest.raises(RuntimeError, match="Aucun mot de passe"):
         create_app()
+
+
+# --- Adresse du client derrière un proxy -------------------------------------
+#
+# Ces tests portent sur la faille qui rendait la limitation des tentatives
+# inopérante : l'adresse était lue à GAUCHE de X-Forwarded-For, or c'est
+# précisément la partie que le client écrit lui-même.
+#
+# `xff` ci-dessous reproduit ce que fait nginx ($proxy_add_x_forwarded_for) :
+# il AJOUTE l'adresse réelle du client à la fin de ce que celui-ci a envoyé.
+
+
+@pytest.fixture
+def app_derriere_proxy(app):
+    """La même application, mais qui fait confiance au proxy local."""
+    app.config["TRUSTED_PROXY_IPS"] = {"127.0.0.1"}
+    app.config["TRUSTED_PROXY_HOPS"] = 1
+    return app
+
+
+def xff(usurpe: str | None, reelle: str) -> str:
+    """L'en-tête tel que le proxy le transmet réellement."""
+    return f"{usurpe}, {reelle}" if usurpe else reelle
+
+
+def test_xff_usurpe_ne_contourne_pas_la_limitation(app_derriere_proxy):
+    """Le cœur du correctif.
+
+    L'attaquant change l'adresse qu'il déclare à chaque essai, mais le proxy
+    ajoute toujours la sienne, la vraie, à la fin. Le compteur doit suivre
+    celle-là — sinon le bruteforce est illimité.
+    """
+    client = app_derriere_proxy.test_client()
+    codes = [
+        client.post(
+            "/login",
+            data={"username": "valentin", "password": "faux"},
+            headers={"X-Forwarded-For": xff(f"10.0.0.{i}", "203.0.113.9")},
+        ).status_code
+        for i in range(MAX_ATTEMPTS + 3)
+    ]
+    assert 429 in codes, f"jamais bloqué : {codes}"
+    rate_limiter.reset("203.0.113.9")
+
+
+def test_deux_clients_distincts_ne_se_bloquent_pas_lun_lautre(app_derriere_proxy):
+    """Le pendant du test précédent : le comptage doit rester par vrai client."""
+    client = app_derriere_proxy.test_client()
+    for _ in range(MAX_ATTEMPTS + 2):
+        client.post(
+            "/login", data={"username": "valentin", "password": "faux"},
+            headers={"X-Forwarded-For": xff(None, "203.0.113.1")},
+        )
+    # Un autre client, innocent, ne doit pas payer pour le premier.
+    autre = client.post(
+        "/login", data={"username": "valentin", "password": PASSWORD},
+        headers={"X-Forwarded-For": xff(None, "203.0.113.2")},
+    )
+    assert autre.status_code == 302, "un client innocent a été bloqué"
+    rate_limiter.reset("203.0.113.1")
+    rate_limiter.reset("203.0.113.2")
+
+
+def test_ladresse_ajoutee_par_le_proxy_est_celle_retenue(app_derriere_proxy):
+    """Le cas légitime : on lit bien ce que le proxy a ajouté, pas ce que le
+    client a inventé."""
+    with app_derriere_proxy.test_request_context(
+        "/", headers={"X-Forwarded-For": xff("1.2.3.4", "203.0.113.7")},
+        environ_base={"REMOTE_ADDR": "127.0.0.1"},
+    ):
+        assert client_ip() == "203.0.113.7"
+
+
+def test_deux_proxies_declares_remontent_dun_cran(app_derriere_proxy):
+    """Avec deux sauts déclarés, on remonte d'une position supplémentaire."""
+    app_derriere_proxy.config["TRUSTED_PROXY_HOPS"] = 2
+    with app_derriere_proxy.test_request_context(
+        "/", headers={"X-Forwarded-For": "1.2.3.4, 203.0.113.7, 10.1.1.1"},
+        environ_base={"REMOTE_ADDR": "127.0.0.1"},
+    ):
+        assert client_ip() == "203.0.113.7"
+
+
+def test_une_chaine_trop_courte_retombe_sur_la_socket(app_derriere_proxy):
+    """Si le proxy n'a pas ajouté ce qu'on attendait, on ne devine pas."""
+    app_derriere_proxy.config["TRUSTED_PROXY_HOPS"] = 2
+    with app_derriere_proxy.test_request_context(
+        "/", headers={"X-Forwarded-For": "1.2.3.4"},
+        environ_base={"REMOTE_ADDR": "127.0.0.1"},
+    ):
+        assert client_ip() == "127.0.0.1"
+
+
+def test_sans_proxy_declare_len_tete_est_ignore(app):
+    """Sans TRUSTED_PROXY_IPS, X-Forwarded-For ne doit avoir aucun effet."""
+    with app.test_request_context(
+        "/", headers={"X-Forwarded-For": "1.2.3.4"},
+        environ_base={"REMOTE_ADDR": "127.0.0.1"},
+    ):
+        assert client_ip() == "127.0.0.1"
+
+
+def test_un_proxy_non_declare_ne_peut_pas_parler_pour_le_client(app_derriere_proxy):
+    """L'en-tête ne vaut que s'il vient d'une adresse déclarée de confiance."""
+    with app_derriere_proxy.test_request_context(
+        "/", headers={"X-Forwarded-For": "1.2.3.4"},
+        environ_base={"REMOTE_ADDR": "198.51.100.5"},
+    ):
+        assert client_ip() == "198.51.100.5"
+
+
+# --- Robustesse des comparaisons ---------------------------------------------
+
+
+def test_un_identifiant_non_ascii_est_refuse_sans_erreur_500(client):
+    """`hmac.compare_digest` refuse les chaînes non-ASCII.
+
+    Une seule lettre accentuée dans le formulaire suffisait à faire remonter un
+    TypeError, donc une erreur 500 au lieu d'un simple refus.
+    """
+    r = client.post("/login", data={"username": "valentué", "password": PASSWORD})
+    assert r.status_code == 401
+
+
+def test_un_mot_de_passe_non_ascii_est_refuse_sans_erreur_500(client):
+    r = client.post("/login", data={"username": "valentin", "password": "mot-de-passé"})
+    assert r.status_code == 401
+
+
+def test_un_jeton_csrf_non_ascii_est_refuse_sans_erreur_500(client):
+    """Même piège sur le jeton CSRF, qui vient lui aussi du formulaire."""
+    login(client)
+    r = client.post("/instances/1/toggle", data={"csrf_token": "jeton-é"})
+    assert r.status_code == 400
+
+
+# --- Mémoire du limiteur ------------------------------------------------------
+
+
+def test_le_limiteur_oublie_les_adresses_perimees():
+    """Sans oubli, une IP vue une fois laissait une entrée pour toujours."""
+    from app.auth import LOCKOUT_SECONDS, _RateLimiter
+
+    limiteur = _RateLimiter()
+    vieux = time.time() - LOCKOUT_SECONDS - 1
+    limiteur._attempts["10.0.0.1"] = [vieux]
+    limiteur._attempts["10.0.0.2"] = [vieux]
+
+    limiteur.record_failure("10.0.0.3")
+
+    assert "10.0.0.1" not in limiteur._attempts
+    assert "10.0.0.2" not in limiteur._attempts
+    assert "10.0.0.3" in limiteur._attempts

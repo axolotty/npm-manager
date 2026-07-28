@@ -61,6 +61,23 @@ class _RateLimiter:
     def record_failure(self, key: str) -> None:
         with self._lock:
             self._attempts[key].append(time.time())
+            self._forget_stale(time.time())
+
+    def _forget_stale(self, now: float) -> None:
+        """Oublie les IP dont toutes les tentatives ont expiré.
+
+        Sans ça, le dictionnaire ne fait que grandir : une IP vue une seule fois y
+        laissait une entrée pour toujours. Derrière un proxy, où l'adresse vient
+        d'un en-tête, cela suffisait à faire enfler la mémoire du worker
+        indéfiniment. Appelé sous le verrou.
+        """
+        perimees = [
+            key
+            for key, tentatives in self._attempts.items()
+            if not any(now - t < LOCKOUT_SECONDS for t in tentatives)
+        ]
+        for key in perimees:
+            del self._attempts[key]
 
     def reset(self, key: str) -> None:
         with self._lock:
@@ -159,22 +176,61 @@ def change_password(current_password: str, new_password: str) -> None:
     current_app.config["ADMIN_PASS_HASH"] = new_hash
 
 
+def _equal(sent: str, expected: str) -> bool:
+    """Comparaison à temps constant, sûre quel que soit le texte reçu.
+
+    `hmac.compare_digest` refuse les chaînes non-ASCII : appelée directement sur
+    une saisie d'utilisateur, elle lève `TypeError`, et une simple lettre accentuée
+    dans le formulaire de connexion suffisait à renvoyer une erreur 500. On compare
+    donc les octets, ce que la fonction accepte toujours.
+    """
+    return hmac.compare_digest(sent.encode("utf-8"), expected.encode("utf-8"))
+
+
 def client_ip() -> str:
-    """IP réelle du client, en ne faisant confiance qu'aux proxies déclarés."""
+    """IP réelle du client, en ne faisant confiance qu'aux proxies déclarés.
+
+    On compte les positions **depuis la droite**, et c'est tout l'enjeu. Chaque
+    proxy AJOUTE l'adresse de son propre client à la fin de `X-Forwarded-For`
+    (c'est ce que fait `$proxy_add_x_forwarded_for` chez nginx, donc chez Nginx
+    Proxy Manager, exactement ce derrière quoi cette application est censée
+    tourner). Le dernier élément est donc écrit par notre proxy, pas par le
+    client ; tout ce qui se trouve à sa gauche vient du client, qui y met ce
+    qu'il veut.
+
+    Prendre la valeur la plus à gauche, comme on le faisait, laissait n'importe
+    qui choisir la clé sous laquelle ses tentatives étaient comptées : il
+    suffisait de changer d'adresse déclarée à chaque essai pour ne jamais être
+    bloqué.
+
+    Le nombre de sauts n'est pas devinable depuis l'en-tête — un attaquant peut
+    fabriquer une chaîne qui ressemble à ce qu'il veut, y compris aux adresses de
+    nos propres proxies. Il doit donc être **déclaré** : `TRUSTED_PROXY_HOPS`
+    vaut le nombre de reverse proxies que la requête traverse chez nous (1 par
+    défaut, le cas d'un unique NPM devant l'application).
+    """
     trusted = current_app.config.get("TRUSTED_PROXY_IPS", set())
-    if request.remote_addr in trusted:
-        forwarded = request.headers.get("X-Forwarded-For", "")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
-    return request.remote_addr or "inconnu"
+    remote = request.remote_addr or "inconnu"
+    if not trusted or remote not in trusted:
+        # Connexion directe, ou proxy non déclaré : l'adresse de la socket est la
+        # seule qui ne puisse pas être inventée.
+        return remote
+
+    hops = current_app.config.get("TRUSTED_PROXY_HOPS", 1)
+    chain = [p.strip() for p in request.headers.get("X-Forwarded-For", "").split(",") if p.strip()]
+    if len(chain) < hops:
+        # Chaîne plus courte qu'annoncé : le proxy n'a pas ajouté ce qu'on
+        # attendait. On ne devine pas, on retombe sur la socket.
+        return remote
+    return chain[-hops]
 
 
 def verify_login(username: str, password: str) -> bool:
     expected_user = current_app.config["ADMIN_USER"]
     expected_hash = current_password_hash()
-    # compare_digest sur le nom : évite de distinguer « mauvais user » de
-    # « mauvais mot de passe » par le temps de réponse.
-    user_ok = hmac.compare_digest(username, expected_user)
+    # Comparaison à temps constant sur le nom : évite de distinguer « mauvais
+    # user » de « mauvais mot de passe » par le temps de réponse.
+    user_ok = _equal(username, expected_user)
     pass_ok = check_password_hash(expected_hash, password)
     return user_ok and pass_ok
 
@@ -205,7 +261,7 @@ def csrf_token() -> str:
 def csrf_ok() -> bool:
     sent = request.form.get("csrf_token") or request.headers.get("X-CSRF-Token", "")
     expected = session.get(SESSION_CSRF, "")
-    return bool(expected) and hmac.compare_digest(sent, expected)
+    return bool(expected) and _equal(sent, expected)
 
 
 def login_required(view: Callable) -> Callable:

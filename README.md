@@ -263,6 +263,7 @@ docker compose up -d
 | `SESSION_COOKIE_SECURE` | `true` **uniquement** derrière HTTPS | `false` |
 | `SESSION_HOURS` | Durée de session | `12` |
 | `TRUSTED_PROXY_IPS` | Proxies autorisés à fixer `X-Forwarded-For` | *(vide)* |
+| `TRUSTED_PROXY_HOPS` | Nombre de reverse proxies traversés | `1` |
 | `DATA_DIR` / `SECRETS_DIR` | Emplacements des volumes | `/app/data`, `/app/secrets` |
 
 > Les secrets passent par des **fichiers**, jamais par `env_file` : un hash scrypt
@@ -272,6 +273,21 @@ docker compose up -d
 > `TRUSTED_PROXY_IPS` vide = `X-Forwarded-For` ignoré. Ne le remplissez qu'avec
 > l'IP de votre reverse proxy : sinon n'importe qui peut usurper son IP et
 > réinitialiser son compteur de tentatives.
+
+> `TRUSTED_PROXY_HOPS` doit valoir le nombre **exact** de reverse proxies que la
+> requête traverse chez vous — 1 pour un unique NPM devant l'application, ce qui
+> est le cas courant. C'est ce chiffre qui dit quelle position de
+> `X-Forwarded-For` a été écrite par vos proxies plutôt que par le client :
+> chaque proxy nginx ajoute l'adresse de son client à la fin de l'en-tête, et
+> tout ce qui est à gauche est du texte fourni par le visiteur. En annoncer un de
+> trop revient à laisser le client choisir l'adresse sous laquelle ses tentatives
+> sont comptées, donc à rendre la limitation inopérante.
+>
+> Cela suppose que votre proxy **ajoute** l'adresse à l'en-tête
+> (`$proxy_add_x_forwarded_for`, le comportement de NPM et le réglage par défaut
+> de nginx) ou qu'il la **remplace** (`$remote_addr`). Un proxy configuré pour
+> recopier tel quel l'en-tête du client ne permet à personne, ici ou ailleurs, de
+> distinguer les visiteurs.
 
 ## Ajouter une instance
 
