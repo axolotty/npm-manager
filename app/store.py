@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
@@ -48,32 +48,25 @@ class Store:
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
-        conn = sqlite3.connect(self.db_path, timeout=10)
-        conn.row_factory = sqlite3.Row
-        # WAL : lectures concurrentes sans bloquer les écritures. L'autocheckpoint
-        # par défaut (1000 pages) est laissé actif — un WAL jamais checkpointé
-        # grossit indéfiniment et finit par masquer les données au lecteur suivant.
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("PRAGMA foreign_keys=ON")
-        conn.execute("PRAGMA synchronous=NORMAL")
-        try:
+        # `conn` comme gestionnaire de contexte : commit en sortie normale,
+        # rollback sur exception ; `closing` ferme dans tous les cas.
+        with closing(sqlite3.connect(self.db_path, timeout=10)) as conn, conn:
+            conn.row_factory = sqlite3.Row
+            # WAL : lectures concurrentes sans bloquer les écritures. L'autocheckpoint
+            # par défaut (1000 pages) est laissé actif : un WAL jamais checkpointé
+            # grossit indéfiniment et finit par masquer les données au lecteur suivant.
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA synchronous=NORMAL")
             yield conn
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
 
     # --- Instances ----------------------------------------------------------
 
-    def list_instances(self, include_disabled: bool = True) -> list[dict[str, Any]]:
-        sql = "SELECT * FROM instances"
-        if not include_disabled:
-            sql += " WHERE enabled = 1"
-        sql += " ORDER BY name COLLATE NOCASE"
+    def list_instances(self) -> list[dict[str, Any]]:
         with self.connect() as conn:
-            return [dict(r) for r in conn.execute(sql)]
+            return [
+                dict(r)
+                for r in conn.execute("SELECT * FROM instances ORDER BY name COLLATE NOCASE")
+            ]
 
     def get_instance(self, instance_id: int) -> dict[str, Any] | None:
         with self.connect() as conn:
@@ -98,19 +91,11 @@ class Store:
             )
             return int(cur.lastrowid)
 
-    def update_instance(self, instance_id: int, **fields: Any) -> None:
-        allowed = {"name", "base_url", "identity", "secret_enc", "verify_tls", "enabled"}
-        updates = {k: v for k, v in fields.items() if k in allowed and v is not None}
-        if not updates:
-            return
-        for key in ("verify_tls", "enabled"):
-            if key in updates:
-                updates[key] = int(bool(updates[key]))
-        assignments = ", ".join(f"{k} = ?" for k in updates)
+    def set_enabled(self, instance_id: int, enabled: bool) -> None:
         with self.connect() as conn:
             conn.execute(
-                f"UPDATE instances SET {assignments} WHERE id = ?",  # noqa: S608 — clés filtrées par `allowed`
-                (*updates.values(), instance_id),
+                "UPDATE instances SET enabled = ? WHERE id = ?",
+                (int(bool(enabled)), instance_id),
             )
 
     def delete_instance(self, instance_id: int) -> None:

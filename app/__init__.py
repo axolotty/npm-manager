@@ -17,21 +17,6 @@ from .store import Store
 __version__ = "1.0.0"
 
 
-def _read_secret(env_name: str) -> str | None:
-    """Lit une valeur, en privilégiant le fichier pointé par <ENV>_FILE.
-
-    Les valeurs contenant des « $ » (hash scrypt, clés) sont interpolées par Docker
-    Compose quand elles passent par `env_file` : le fichier est le seul chemin sûr.
-    """
-    file_var = os.environ.get(f"{env_name}_FILE")
-    if file_var:
-        path = Path(file_var)
-        if not path.is_file():
-            raise RuntimeError(f"{env_name}_FILE introuvable : {file_var}")
-        return path.read_text(encoding="utf-8").strip()
-    return os.environ.get(env_name)
-
-
 def create_app() -> Flask:
     app = Flask(__name__)
 
@@ -39,7 +24,13 @@ def create_app() -> Flask:
     secrets_dir = Path(os.environ.get("SECRETS_DIR", "/app/secrets"))
 
     # --- Secrets ------------------------------------------------------------
-    flask_secret = _read_secret("FLASK_SECRET_KEY")
+    # La clé passe de préférence par un fichier : une valeur contenant des « $ »
+    # serait interpolée par Docker Compose si elle passait par `env_file`.
+    secret_file = os.environ.get("FLASK_SECRET_KEY_FILE")
+    if secret_file:
+        flask_secret = Path(secret_file).read_text(encoding="utf-8").strip()
+    else:
+        flask_secret = os.environ.get("FLASK_SECRET_KEY")
     if not flask_secret:
         # Sans clé stable, toutes les sessions sautent à chaque redémarrage.
         flask_secret = secrets.token_urlsafe(48)
@@ -48,21 +39,17 @@ def create_app() -> Flask:
             "invalidées à chaque redémarrage."
         )
 
+    # Validation au démarrage : mieux vaut échouer tout de suite qu'au premier login.
+    admin_hash_file = os.environ.get("ADMIN_PASS_HASH_FILE")
+    load_password_hash(admin_hash_file)
+
     app.config.update(
         SECRET_KEY=flask_secret,
         ADMIN_USER=os.environ.get("ADMIN_USER", "admin"),
-        ADMIN_PASS_HASH=load_password_hash(
-            os.environ.get("ADMIN_PASS_HASH"), os.environ.get("ADMIN_PASS_HASH_FILE")
-        ),
-        # Chemin du hash pour la relecture à chaud et le changement de mot de passe
-        # depuis l'interface. Doit être inscriptible (SECRETS_DIR), pas un secret
-        # Docker en lecture seule — voir docker-compose.yml.
-        ADMIN_PASS_HASH_FILE=os.environ.get("ADMIN_PASS_HASH_FILE"),
-        TRUSTED_PROXY_IPS={
-            ip.strip()
-            for ip in os.environ.get("TRUSTED_PROXY_IPS", "").split(",")
-            if ip.strip()
-        },
+        # Chemin du hash, relu à chaque connexion et réécrit lors d'un changement
+        # de mot de passe depuis l'interface. Doit être inscriptible (SECRETS_DIR),
+        # pas un secret Docker en lecture seule : voir docker-compose.yml.
+        ADMIN_PASS_HASH_FILE=admin_hash_file,
         # --- Cookies de session ---
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
@@ -81,7 +68,6 @@ def create_app() -> Flask:
 
     app.extensions["store"] = store
     app.extensions["service"] = NPMService(store, box)
-    app.extensions["box"] = box
 
     from .views import bp as views_bp
 
@@ -98,13 +84,12 @@ def create_app() -> Flask:
             "form-action 'self'",
         )
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
         response.headers.setdefault(
             "Permissions-Policy", "geolocation=(), microphone=(), camera=()"
         )
         # Le HTML n'est jamais mis en cache : le navigateur récupère toujours la
-        # page à jour, donc la dernière version du CSS (via son paramètre ?v=).
+        # page à jour ; le CSS est revalidé par Flask (ETag / Last-Modified).
         if response.mimetype == "text/html":
             response.headers["Cache-Control"] = "no-store"
         return response

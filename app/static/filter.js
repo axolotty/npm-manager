@@ -14,7 +14,7 @@
   var instance = document.getElementById('instance-filter');
   var counter = document.getElementById('host-count');
   var noMatch = document.getElementById('no-match');
-  var rows = Array.prototype.slice.call(table.tBodies[0].rows);
+  var rows = [...table.tBodies[0].rows];
 
   function apply() {
     var term = (search.value || '').trim().toLowerCase();
@@ -22,7 +22,7 @@
     var shown = 0;
 
     rows.forEach(function (row) {
-      var matchText = !term || row.dataset.search.indexOf(term) !== -1;
+      var matchText = !term || row.dataset.search.includes(term);
       var matchInst = !wanted || row.dataset.instance === wanted;
       var visible = matchText && matchInst;
       row.classList.toggle('filtered-out', !visible);

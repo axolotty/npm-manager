@@ -7,39 +7,22 @@ Trois contraintes ont dicté ce code :
   instance n'empêche pas les autres de répondre.
 * **Aucun identifiant dans les logs.** Les exceptions `requests` peuvent contenir
   l'URL et le corps de la requête ; les messages sont donc reconstruits à la main.
-* **Jetons renouvelés à la demande.** Les jetons NPM expirent ; ils sont mis en
-  cache en mémoire et redemandés un peu avant l'échéance.
+* **Jetons demandés à la première requête.** Le client est construit à chaque
+  requête HTTP de l'application : le jeton vit le temps d'une page, pas plus.
 """
 
 from __future__ import annotations
 
-import threading
-import time
 from dataclasses import dataclass, field
 from typing import Any
 
 import requests
 
 DEFAULT_TIMEOUT = (5, 15)  # (connexion, lecture) en secondes
-TOKEN_MARGIN = 300  # renouvelle 5 min avant l'expiration annoncée
 
 
 class NPMError(RuntimeError):
     """Erreur d'API NPM, avec un message sûr à afficher à l'utilisateur."""
-
-
-class NPMAuthError(NPMError):
-    """Identifiants refusés."""
-
-
-class NPMUnreachable(NPMError):
-    """Instance injoignable (DNS, réseau, TLS, timeout)."""
-
-
-@dataclass
-class _CachedToken:
-    value: str
-    expires_at: float
 
 
 @dataclass
@@ -50,8 +33,7 @@ class NPMClient:
     verify_tls: bool = True
     timeout: tuple[int, int] = DEFAULT_TIMEOUT
 
-    _token: _CachedToken | None = field(default=None, init=False, repr=False)
-    _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
+    _token: str | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         self.base_url = self.base_url.rstrip("/")
@@ -84,22 +66,21 @@ class NPMClient:
                 verify=self.verify_tls,
             )
         except requests.exceptions.SSLError as exc:
-            raise NPMUnreachable(
+            raise NPMError(
                 "Certificat TLS refusé — si l'instance utilise un certificat "
                 "auto-signé, décochez « vérifier le certificat »."
             ) from exc
         except requests.exceptions.Timeout as exc:
-            raise NPMUnreachable("Délai dépassé — instance injoignable.") from exc
+            raise NPMError("Délai dépassé : instance injoignable.") from exc
         except requests.exceptions.RequestException as exc:
             # Le message brut peut contenir l'URL complète : on le remplace.
-            raise NPMUnreachable(
+            raise NPMError(
                 f"Connexion impossible ({type(exc).__name__})."
             ) from exc
 
         if resp.status_code in (401, 403):
-            with self._lock:
-                self._token = None  # force une réauthentification au prochain appel
-            raise NPMAuthError("Identifiants refusés par l'instance.")
+            self._token = None  # force une réauthentification au prochain appel
+            raise NPMError("Identifiants refusés par l'instance.")
 
         if not resp.ok:
             raise NPMError(self._error_message(resp))
@@ -128,18 +109,11 @@ class NPMClient:
     # --- Authentification ---------------------------------------------------
 
     def _get_token(self) -> str:
-        with self._lock:
-            token = self._token
-            if token and token.expires_at > time.time():
-                return token.value
+        if not self._token:
+            self._token = self._authenticate()
+        return self._token
 
-        # Hors du verrou : l'appel réseau ne doit pas bloquer les autres threads.
-        data = self._authenticate()
-        with self._lock:
-            self._token = data
-        return data.value
-
-    def _authenticate(self) -> _CachedToken:
+    def _authenticate(self) -> str:
         payload = self._request(
             "POST",
             "/api/tokens",
@@ -147,10 +121,8 @@ class NPMClient:
             json_body={"identity": self.identity, "secret": self.secret},
         )
         if not isinstance(payload, dict) or not payload.get("token"):
-            raise NPMAuthError("Authentification refusée par l'instance.")
-        # NPM renvoie une date ISO ; on retombe sur une heure si elle est illisible.
-        ttl = 3600.0
-        return _CachedToken(payload["token"], time.time() + ttl - TOKEN_MARGIN)
+            raise NPMError("Authentification refusée par l'instance.")
+        return payload["token"]
 
     def check(self) -> dict[str, Any]:
         """Ping non authentifié : confirme que c'est un NPM et donne sa version."""
@@ -160,7 +132,7 @@ class NPMClient:
         return payload
 
     def verify_credentials(self) -> None:
-        """Lève NPMAuthError si les identifiants sont mauvais."""
+        """Lève NPMError si les identifiants sont mauvais."""
         self._authenticate()
 
     # --- Lecture ------------------------------------------------------------
@@ -173,14 +145,6 @@ class NPMClient:
 
     def certificates(self) -> list[dict[str, Any]]:
         data = self._request("GET", "/api/nginx/certificates")
-        return data if isinstance(data, list) else []
-
-    def redirection_hosts(self) -> list[dict[str, Any]]:
-        data = self._request("GET", "/api/nginx/redirection-hosts")
-        return data if isinstance(data, list) else []
-
-    def streams(self) -> list[dict[str, Any]]:
-        data = self._request("GET", "/api/nginx/streams")
         return data if isinstance(data, list) else []
 
     # --- Écriture -----------------------------------------------------------

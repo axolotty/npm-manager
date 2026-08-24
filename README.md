@@ -56,7 +56,7 @@ Ce qui est en place :
 | Anti-bruteforce | 5 tentatives par IP, puis blocage 5 minutes |
 | CSRF | Jeton exigé sur toute requête modifiante |
 | Sessions | Cookie `HttpOnly`, `SameSite=Lax`, `Secure` derrière HTTPS, expiration 12 h |
-| En-têtes | CSP stricte (aucune ressource externe), `X-Frame-Options: DENY`, `nosniff` |
+| En-têtes | CSP stricte (aucune ressource externe, `frame-ancestors 'none'`), `nosniff` |
 | Conteneur | Non-root (uid 1000), `no-new-privileges`, `cap_drop: ALL` |
 | Exposition | Bindings sur IP explicites, **jamais `0.0.0.0`** |
 | Redirection | Le paramètre `next` n'accepte que des chemins internes |
@@ -184,12 +184,17 @@ Déclare ensuite l'instance normalement, avec son IP de tunnel :
 
 > **Exposition sur le LAN en mode VPN.** Les ports se publient sur `npm-wg` (un
 > conteneur en `network_mode` ne peut pas publier les siens), et passer `-f`
-> désactive le `docker-compose.override.yml` automatique. Pour le LAN, ajoute un
-> overlay ciblant **`npm-wg`** (modèle fourni) :
+> désactive le `docker-compose.override.yml` automatique. Pour le LAN, crée un
+> overlay `docker-compose.vpn.local.yml` (gitignoré) ciblant **`npm-wg`** :
+>
+> ```yaml
+> services:
+>   npm-wg:
+>     ports:
+>       - "192.0.2.10:${HTTP_PORT:-5002}:5000"   # ton IP LAN, jamais 0.0.0.0 ni une IP de tunnel
+> ```
 >
 > ```bash
-> cp docker-compose.vpn.local.yml.example docker-compose.vpn.local.yml   # gitignoré
-> # remplace l'IP par celle de ton hôte, puis :
 > docker compose -f docker-compose.yml -f docker-compose.vpn.yml -f docker-compose.vpn.local.yml up -d
 > ```
 >
@@ -262,16 +267,15 @@ docker compose up -d
 | `HTTP_PORT` | Port publié sur l'hôte (côté conteneur : 5000) | `5002` |
 | `SESSION_COOKIE_SECURE` | `true` **uniquement** derrière HTTPS | `false` |
 | `SESSION_HOURS` | Durée de session | `12` |
-| `TRUSTED_PROXY_IPS` | Proxies autorisés à fixer `X-Forwarded-For` | *(vide)* |
 | `DATA_DIR` / `SECRETS_DIR` | Emplacements des volumes | `/app/data`, `/app/secrets` |
 
 > Les secrets passent par des **fichiers**, jamais par `env_file` : un hash scrypt
 > contient des `$` que Docker Compose interpolerait, amputant le sel
 > silencieusement, l'authentification échouerait sans message clair.
 
-> `TRUSTED_PROXY_IPS` vide = `X-Forwarded-For` ignoré. Ne le remplissez qu'avec
-> l'IP de votre reverse proxy : sinon n'importe qui peut usurper son IP et
-> réinitialiser son compteur de tentatives.
+> La limitation des tentatives est indexée sur l'adresse IP vue par le conteneur
+> (`X-Forwarded-For` est ignoré). Derrière un reverse proxy, toutes les requêtes
+> partagent donc l'IP du proxy et son compteur.
 
 ## Ajouter une instance
 
@@ -371,7 +375,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest tests/ -q
 ```
 
-47 tests, centrés sur les propriétés de sécurité et de correction : chiffrement au
+46 tests, centrés sur les propriétés de sécurité et de correction : chiffrement au
 repos, anti-bruteforce, CSRF, changement de mot de passe, gestion SSL (fusion des
 champs du host, options TLS sans certificat), non-fuite d'identifiants dans les
 traces, refus des redirections externes, en-têtes de sécurité.

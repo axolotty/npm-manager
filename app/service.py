@@ -30,14 +30,6 @@ class InstanceView:
     certificates: list[dict[str, Any]] = field(default_factory=list)
 
     @property
-    def host_count(self) -> int:
-        return len(self.hosts)
-
-    @property
-    def cert_count(self) -> int:
-        return len(self.certificates)
-
-    @property
     def soonest_expiry_days(self) -> int | None:
         days = [d for d in (_days_until(c.get("expires_on")) for c in self.certificates)
                 if d is not None]
@@ -56,8 +48,7 @@ def _days_until(iso_date: str | None) -> int | None:
     if not iso_date:
         return None
     try:
-        value = str(iso_date).replace("Z", "+00:00")
-        expiry = datetime.fromisoformat(value)
+        expiry = datetime.fromisoformat(str(iso_date))
         if expiry.tzinfo is None:
             expiry = expiry.replace(tzinfo=timezone.utc)
     except (ValueError, TypeError):
@@ -166,12 +157,8 @@ class NPMService:
 
     def load_all(self) -> list[InstanceView]:
         """Interroge toutes les instances en parallèle. Une panne n'en bloque aucune autre."""
-        rows = self.store.list_instances()
-        if not rows:
-            return []
-        workers = min(MAX_WORKERS, len(rows))
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            return list(pool.map(self._load_one, rows))
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+            return list(pool.map(self._load_one, self.store.list_instances()))
 
     # --- Agrégats pour le tableau de bord -----------------------------------
 
@@ -193,8 +180,8 @@ class NPMService:
             "instances": len(views),
             "online": len(online),
             "offline": [v for v in views if v.enabled and not v.online],
-            "hosts": sum(v.host_count for v in online),
-            "certificates": sum(v.cert_count for v in online),
+            "hosts": sum(len(v.hosts) for v in online),
+            "certificates": sum(len(v.certificates) for v in online),
             "expiring": expiring,
         }
 
@@ -254,7 +241,3 @@ class NPMService:
                 )
         rows.sort(key=lambda r: (r["days"] if r["days"] is not None else 99999))
         return rows
-
-    @staticmethod
-    def instances_online(views: list[InstanceView]) -> list[InstanceView]:
-        return [v for v in views if v.online]

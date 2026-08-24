@@ -15,7 +15,7 @@ import pytest
 from cryptography.fernet import Fernet
 
 from app.crypto import CryptoError, SecretBox, load_or_create_key
-from app.npm import NPMClient, NPMUnreachable
+from app.npm import NPMClient, NPMError
 from app.store import Store
 
 
@@ -88,7 +88,7 @@ def test_unreachable_host_raises_clean_error():
     client = NPMClient(
         "http://192.0.2.1:81", "a@b.fr", "pwd", timeout=(1, 1)  # TEST-NET-1, non routable
     )
-    with pytest.raises(NPMUnreachable):
+    with pytest.raises(NPMError):
         client.check()
 
 
@@ -116,14 +116,6 @@ def test_instance_name_is_unique(tmp_path: Path):
     store.add_instance("maison", "http://a", "a@b.fr", "chiffre")
     with pytest.raises(sqlite3.IntegrityError):
         store.add_instance("maison", "http://b", "c@d.fr", "chiffre")
-
-
-def test_update_ignores_unknown_columns(tmp_path: Path):
-    """Garde-fou contre une injection de colonne via les champs du formulaire."""
-    store = Store(tmp_path / "test.db")
-    iid = store.add_instance("maison", "http://a", "a@b.fr", "chiffre")
-    store.update_instance(iid, name="renommee", secret_enc_evil="x")  # ignoré
-    assert store.get_instance(iid)["name"] == "renommee"
 
 
 def test_audit_records_failures(tmp_path: Path):

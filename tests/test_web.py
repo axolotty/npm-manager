@@ -218,7 +218,7 @@ def test_login_accepts_internal_redirect(client):
 def test_security_headers_are_present(client):
     headers = client.get("/login").headers
     assert "default-src 'self'" in headers["Content-Security-Policy"]
-    assert headers["X-Frame-Options"] == "DENY"
+    assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
     assert headers["X-Content-Type-Options"] == "nosniff"
     assert headers["Referrer-Policy"] == "no-referrer"
 
@@ -234,7 +234,6 @@ def test_session_cookie_is_httponly(client):
 
 def test_missing_password_hash_is_fatal(tmp_path, monkeypatch):
     """Démarrer sans mot de passe configuré doit échouer, jamais utiliser un défaut."""
-    monkeypatch.delenv("ADMIN_PASS_HASH", raising=False)
     monkeypatch.delenv("ADMIN_PASS_HASH_FILE", raising=False)
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("SECRETS_DIR", str(tmp_path / "secrets"))

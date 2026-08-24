@@ -117,11 +117,15 @@
             <input type="hidden" name="enable" value="{{ '0' if h.enabled else '1' }}">
             <button type="submit" class="btn btn-ghost">{{ 'Désactiver' if h.enabled else 'Activer' }}</button>
           </form>
-          <form method="post" action="{{ url_for('views.delete_host', instance_id=h.instance_id, host_id=h.id) }}"
-                data-confirm="Supprimer définitivement {{ h.domains|join(', ') }} sur {{ h.instance }} ?">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit" class="btn btn-danger">Supprimer</button>
-          </form>
+          {# Confirmation repliée, même mécanisme que pour les instances et les
+             certificats : le bouton réel n'apparaît qu'après un premier clic. #}
+          <details class="danger-zone">
+            <summary class="btn btn-danger">Supprimer</summary>
+            <form method="post" action="{{ url_for('views.delete_host', instance_id=h.instance_id, host_id=h.id) }}" class="inline-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-danger">Confirmer</button>
+            </form>
+          </details>
         </div>
       </td>
     </tr>
@@ -135,6 +139,5 @@
 </div>
 {% endif %}
 
-<script src="{{ url_for('static', filename='confirm.js') }}"></script>
 <script src="{{ url_for('static', filename='filter.js') }}"></script>
 {% endblock %}

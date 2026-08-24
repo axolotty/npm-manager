@@ -70,29 +70,24 @@ class _RateLimiter:
 rate_limiter = _RateLimiter()
 
 
-def load_password_hash(hash_value: str | None, hash_file: str | None) -> str:
-    """Lit le hash du mot de passe admin, de préférence depuis un fichier.
+def load_password_hash(hash_file: str | None) -> str:
+    """Lit le hash du mot de passe admin depuis le fichier configuré.
 
     Un hash scrypt contient des « $ » : passé par `env_file`, Docker Compose les
-    interpole et ampute le sel silencieusement. Le fichier est donc le chemin sûr,
-    et celui que l'on recommande.
+    interpole et ampute le sel silencieusement. Le fichier est donc le seul chemin.
     """
-    if hash_file:
-        path = Path(hash_file)
-        if not path.is_file():
-            raise RuntimeError(f"ADMIN_PASS_HASH_FILE introuvable : {hash_file}")
-        value = path.read_text(encoding="utf-8").strip()
-        if not value:
-            raise RuntimeError(f"ADMIN_PASS_HASH_FILE vide : {hash_file}")
-        return value
-
-    if hash_value:
-        return hash_value.strip()
-
-    raise RuntimeError(
-        "Aucun mot de passe administrateur configuré : définissez "
-        "ADMIN_PASS_HASH_FILE (recommandé) ou ADMIN_PASS_HASH."
-    )
+    if not hash_file:
+        raise RuntimeError(
+            "Aucun mot de passe administrateur configuré : définissez "
+            "ADMIN_PASS_HASH_FILE."
+        )
+    path = Path(hash_file)
+    if not path.is_file():
+        raise RuntimeError(f"ADMIN_PASS_HASH_FILE introuvable : {hash_file}")
+    value = path.read_text(encoding="utf-8").strip()
+    if not value:
+        raise RuntimeError(f"ADMIN_PASS_HASH_FILE vide : {hash_file}")
+    return value
 
 
 def current_password_hash() -> str:
@@ -100,19 +95,9 @@ def current_password_hash() -> str:
 
     Ne PAS figer la valeur du démarrage : c'est cette relecture qui fait qu'un
     changement de mot de passe prend effet tout de suite sur TOUS les workers
-    gunicorn (chacun a sa propre mémoire). Repli sur la valeur chargée au démarrage
-    si aucun fichier n'est configuré (mot de passe fourni par variable
-    d'environnement, alors non modifiable depuis l'interface).
+    gunicorn (chacun a sa propre mémoire).
     """
-    path = current_app.config.get("ADMIN_PASS_HASH_FILE")
-    if path:
-        try:
-            value = Path(path).read_text(encoding="utf-8").strip()
-            if value:
-                return value
-        except OSError:
-            pass
-    return current_app.config["ADMIN_PASS_HASH"]
+    return load_password_hash(current_app.config["ADMIN_PASS_HASH_FILE"])
 
 
 def _write_hash_atomically(path: Path, value: str) -> None:
@@ -122,14 +107,10 @@ def _write_hash_atomically(path: Path, value: str) -> None:
     tmp = path.with_name(path.name + ".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(value + "\n")
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
+        os.write(fd, (value + "\n").encode("utf-8"))
+    finally:
+        os.close(fd)
+    os.replace(tmp, path)
 
 
 def change_password(current_password: str, new_password: str) -> None:
@@ -138,12 +119,7 @@ def change_password(current_password: str, new_password: str) -> None:
     Le hash est réécrit dans `ADMIN_PASS_HASH_FILE`, qui doit donc être inscriptible
     (un fichier de `SECRETS_DIR`, pas un secret Docker monté en lecture seule).
     """
-    path = current_app.config.get("ADMIN_PASS_HASH_FILE")
-    if not path:
-        raise ValueError(
-            "Changement impossible : le mot de passe provient d'une variable "
-            "d'environnement (ADMIN_PASS_HASH), pas d'un fichier inscriptible."
-        )
+    path = current_app.config["ADMIN_PASS_HASH_FILE"]
     if not check_password_hash(current_password_hash(), current_password):
         raise ValueError("Mot de passe actuel incorrect.")
     if len(new_password) < MIN_PASSWORD_LENGTH:
@@ -155,18 +131,6 @@ def change_password(current_password: str, new_password: str) -> None:
 
     new_hash = generate_password_hash(new_password, method="scrypt")
     _write_hash_atomically(Path(path), new_hash)
-    # Tenu à jour aussi en mémoire, au cas où le fichier deviendrait illisible.
-    current_app.config["ADMIN_PASS_HASH"] = new_hash
-
-
-def client_ip() -> str:
-    """IP réelle du client, en ne faisant confiance qu'aux proxies déclarés."""
-    trusted = current_app.config.get("TRUSTED_PROXY_IPS", set())
-    if request.remote_addr in trusted:
-        forwarded = request.headers.get("X-Forwarded-For", "")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
-    return request.remote_addr or "inconnu"
 
 
 def verify_login(username: str, password: str) -> bool:

@@ -65,8 +65,8 @@
         <td><strong>{{ inst.name }}</strong></td>
         <td class="muted mono">{{ inst.base_url }}</td>
         <td class="mono">{{ inst.version or '—' }}</td>
-        <td>{{ inst.host_count if inst.online else '—' }}</td>
-        <td>{{ inst.cert_count if inst.online else '—' }}</td>
+        <td>{{ inst.hosts|length if inst.online else '—' }}</td>
+        <td>{{ inst.certificates|length if inst.online else '—' }}</td>
         <td>
           {% set d = inst.soonest_expiry_days %}
           {% if d is none %}—{% elif d < 0 %}<span class="bad">expiré</span>{% else %}{{ d }} j{% endif %}

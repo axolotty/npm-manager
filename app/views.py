@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from datetime import datetime
 from urllib.parse import urlparse
 
@@ -18,7 +17,6 @@ from flask import (
 
 from .auth import (
     change_password,
-    client_ip,
     csrf_token,
     current_user,
     login_required,
@@ -40,27 +38,12 @@ def _service():
     return current_app.extensions["service"]
 
 
-def _box():
-    return current_app.extensions["box"]
-
-
-def _asset_version() -> str:
-    """Empreinte de cache du CSS : sa date de modification. Ajoutée à l'URL, elle
-    force le navigateur à recharger la feuille de style après chaque mise à jour."""
-    try:
-        path = os.path.join(current_app.static_folder, "style.css")
-        return str(int(os.path.getmtime(path)))
-    except OSError:
-        return current_app.config["VERSION"]
-
-
 @bp.app_context_processor
 def inject_globals() -> dict:
     return {
         "csrf_token": csrf_token,
         "current_user": current_user(),
         "version": current_app.config["VERSION"],
-        "asset_version": _asset_version(),
     }
 
 
@@ -73,7 +56,7 @@ def login():
         return redirect(url_for("views.dashboard"))
 
     if request.method == "POST":
-        ip = client_ip()
+        ip = request.remote_addr or "inconnu"
         wait = rate_limiter.blocked_for(ip)
         if wait:
             _store().log(ip, "login.blocked", detail=f"{wait}s restantes", ok=False)
@@ -189,7 +172,7 @@ def add_instance():
 
     try:
         _store().add_instance(
-            name, base_url, identity, _box().encrypt(secret), verify_tls
+            name, base_url, identity, _service().box.encrypt(secret), verify_tls
         )
     except Exception:
         flash(f"Une instance nommée « {name} » existe déjà.", "error")
@@ -208,7 +191,7 @@ def toggle_instance(instance_id: int):
         flash("Instance introuvable.", "error")
         return redirect(url_for("views.instances"))
     new_state = not bool(row["enabled"])
-    _store().update_instance(instance_id, enabled=new_state)
+    _store().set_enabled(instance_id, new_state)
     _store().log(
         current_user() or "?",
         "instance.enable" if new_state else "instance.disable",
@@ -393,7 +376,7 @@ def certificates():
     return render_template(
         "certificates.html",
         certificates=_service().flatten_certificates(views),
-        instances=_service().instances_online(views),
+        instances=[v for v in views if v.online],
     )
 
 

@@ -40,7 +40,10 @@ def load_or_create_key(path: str | Path) -> bytes:
                 f"Clé de chiffrement lisible par d'autres utilisateurs ({path}, "
                 f"mode {mode:o}) — corrigez avec : chmod 600 {path}"
             )
-        _validate(key, path)
+        try:
+            Fernet(key)
+        except (ValueError, TypeError) as exc:
+            raise CryptoError(f"Clé de chiffrement invalide dans {path}") from exc
         return key
 
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -51,13 +54,6 @@ def load_or_create_key(path: str | Path) -> bytes:
     finally:
         os.close(fd)
     return key
-
-
-def _validate(key: bytes, path: Path) -> None:
-    try:
-        Fernet(key)
-    except (ValueError, TypeError) as exc:
-        raise CryptoError(f"Clé de chiffrement invalide dans {path}") from exc
 
 
 class SecretBox:
