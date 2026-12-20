@@ -1,5 +1,8 @@
 # NPM Manager
 
+> **DÉCOMMISSIONNÉ le 20 décembre 2026.** Code gardé pour mémoire, plus maintenu :
+> ni correctifs de sécurité, ni mises à jour des dépendances.
+
 Application web de gestion centralisée de plusieurs instances **Nginx Proxy Manager**.
 
 Un seul écran pour voir tous les proxy hosts, tous les certificats et leurs
