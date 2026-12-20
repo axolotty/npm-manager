@@ -133,12 +133,21 @@ def change_password(current_password: str, new_password: str) -> None:
     _write_hash_atomically(Path(path), new_hash)
 
 
+def _equal(sent: str, expected: str) -> bool:
+    """Comparaison à temps constant, sûre quel que soit le texte reçu.
+
+    `hmac.compare_digest` lève `TypeError` sur une chaîne non-ASCII : un simple
+    accent dans le formulaire renvoyait une erreur 500. On compare les octets.
+    """
+    return hmac.compare_digest(sent.encode("utf-8"), expected.encode("utf-8"))
+
+
 def verify_login(username: str, password: str) -> bool:
     expected_user = current_app.config["ADMIN_USER"]
     expected_hash = current_password_hash()
-    # compare_digest sur le nom : évite de distinguer « mauvais user » de
+    # Temps constant sur le nom : évite de distinguer « mauvais user » de
     # « mauvais mot de passe » par le temps de réponse.
-    user_ok = hmac.compare_digest(username, expected_user)
+    user_ok = _equal(username, expected_user)
     pass_ok = check_password_hash(expected_hash, password)
     return user_ok and pass_ok
 
@@ -169,7 +178,7 @@ def csrf_token() -> str:
 def csrf_ok() -> bool:
     sent = request.form.get("csrf_token") or request.headers.get("X-CSRF-Token", "")
     expected = session.get(SESSION_CSRF, "")
-    return bool(expected) and hmac.compare_digest(sent, expected)
+    return bool(expected) and _equal(sent, expected)
 
 
 def login_required(view: Callable) -> Callable:
