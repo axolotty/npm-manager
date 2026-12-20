@@ -239,3 +239,17 @@ def test_missing_password_hash_is_fatal(tmp_path, monkeypatch):
     monkeypatch.setenv("SECRETS_DIR", str(tmp_path / "secrets"))
     with pytest.raises(RuntimeError, match="Aucun mot de passe"):
         create_app()
+
+
+# --- Saisies non-ASCII : un refus, pas une erreur 500 --------------------------
+
+
+def test_un_identifiant_non_ascii_est_refuse_sans_erreur_500(client):
+    r = client.post("/login", data={"username": "valentué", "password": PASSWORD})
+    assert r.status_code == 401
+
+
+def test_un_jeton_csrf_non_ascii_est_refuse_sans_erreur_500(client):
+    login(client)
+    r = client.post("/instances/1/toggle", data={"csrf_token": "jeton-é"})
+    assert r.status_code == 400
